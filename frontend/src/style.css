@@ -1,0 +1,493 @@
+:root {
+  font-family: Inter, "Segoe UI", Arial, sans-serif;
+
+  color: #172033;
+  background: #f3f6fa;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(
+      circle at top right,
+      rgba(14, 159, 154, 0.06),
+      transparent 30%
+    ),
+    #f3f6fa;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+/* --------------------------------------------------
+   Top application header
+-------------------------------------------------- */
+
+.topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1200;
+
+  height: 76px;
+  padding: 0 32px;
+
+  display: flex;
+  align-items: center;
+
+  background: rgba(255, 255, 255, 0.96);
+
+  border-bottom: 1px solid #e3e9f0;
+
+  box-shadow: 0 4px 18px rgba(23, 59, 103, 0.05);
+
+  backdrop-filter: blur(14px);
+}
+
+.topbar-mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0e9f9a, #23b5ad);
+  border-radius: 12px;
+  box-shadow: 0 7px 16px rgba(14, 159, 154, 0.2);
+}
+
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-user-copy {
+  min-width: 88px;
+}
+
+.topbar-user-copy b {
+  display: block;
+  color: #1b2b42;
+  font-size: 14px;
+}
+
+.topbar-user-copy .MuiTypography-caption {
+  color: #8491a3;
+}
+
+/* --------------------------------------------------
+   Sidebar
+-------------------------------------------------- */
+
+.sidebar {
+  position: fixed;
+  top: 76px;
+  bottom: 0;
+  left: 0;
+
+  width: 248px;
+  padding: 22px 14px;
+
+  overflow-y: auto;
+
+  color: #ffffff;
+
+  background: linear-gradient(180deg, #102c4f 0%, #0a213d 100%);
+
+  box-shadow: 8px 0 28px rgba(10, 33, 61, 0.08);
+}
+
+.sidebar .MuiTypography-overline-root {
+  display: block;
+
+  margin: 0 12px 10px;
+
+  color: #86a3c3;
+
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.sidebar .MuiButton-root {
+  width: 100%;
+  min-height: 46px;
+
+  margin: 5px 0;
+  padding: 10px 14px;
+
+  justify-content: flex-start;
+
+  color: #c8d6e6;
+  background: transparent;
+
+  border-radius: 10px;
+
+  font-size: 14px;
+  font-weight: 650;
+
+  text-transform: none;
+
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform 150ms ease;
+}
+
+.sidebar .MuiButton-root:hover {
+  color: #ffffff;
+
+  background: rgba(255, 255, 255, 0.08);
+
+  transform: translateX(2px);
+}
+
+.sidebar .MuiButton-root.selected {
+  color: #ffffff;
+
+  background: linear-gradient(90deg, #0e9f9a, #138d9e);
+
+  box-shadow: 0 7px 18px rgba(14, 159, 154, 0.24);
+}
+
+.role-note {
+  margin-top: 28px;
+  padding: 14px !important;
+
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+
+  color: #d0deec !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+  box-shadow: none !important;
+
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------
+   Main content
+-------------------------------------------------- */
+
+.content {
+  min-height: 100vh;
+
+  margin-left: 248px;
+  padding: 108px 36px 48px;
+}
+
+.content > * {
+  max-width: 1600px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* --------------------------------------------------
+   Cards
+-------------------------------------------------- */
+
+.MuiCard-root {
+  overflow: hidden;
+
+  background: #ffffff;
+
+  border: 1px solid #e4eaf1;
+
+  border-radius: 18px !important;
+
+  box-shadow: 0 10px 34px rgba(20, 48, 82, 0.07) !important;
+}
+
+.metric {
+  position: relative;
+  min-height: 132px;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.metric:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 36px rgba(20, 48, 82, 0.11) !important;
+}
+
+.metric::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+
+  height: 4px;
+
+  content: "";
+
+  background: linear-gradient(90deg, #0e9f9a, #2bbbad);
+}
+
+.metric:nth-child(2n)::before {
+  background: linear-gradient(90deg, #3867d6, #5b8def);
+}
+
+.metric:nth-child(3n)::before {
+  background: linear-gradient(90deg, #f2a93b, #ffca63);
+}
+
+.metric .MuiCardContent-root {
+  padding: 26px !important;
+}
+
+.metric .MuiTypography-h4 {
+  margin-top: 9px;
+  color: #173b67;
+  letter-spacing: -1px;
+}
+
+/* --------------------------------------------------
+   Buttons
+-------------------------------------------------- */
+
+.MuiButton-contained {
+  color: #ffffff;
+
+  background: linear-gradient(90deg, #173b67, #245b91) !important;
+
+  box-shadow: 0 7px 18px rgba(23, 59, 103, 0.2) !important;
+
+  text-transform: none !important;
+  font-weight: 750 !important;
+}
+
+.MuiButton-contained:hover {
+  box-shadow: 0 9px 22px rgba(23, 59, 103, 0.28) !important;
+}
+
+/* --------------------------------------------------
+   Tables
+-------------------------------------------------- */
+
+.MuiTableContainer-root {
+  border: 1px solid #e7ecf2;
+
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.MuiTableHead-root {
+  background: #eef3f8;
+}
+
+.MuiTableCell-head {
+  color: #30455f !important;
+
+  background: #eef3f8 !important;
+
+  font-size: 12px !important;
+  font-weight: 850 !important;
+  letter-spacing: 0.25px;
+
+  white-space: nowrap;
+}
+
+.MuiTableCell-root {
+  padding: 14px 16px !important;
+
+  border-color: #edf1f5 !important;
+
+  vertical-align: top;
+}
+
+.MuiTableRow-root:hover {
+  background: rgba(14, 159, 154, 0.035);
+}
+
+/* --------------------------------------------------
+   Inputs and dialogs
+-------------------------------------------------- */
+
+.MuiOutlinedInput-root {
+  background: #ffffff;
+
+  border-radius: 10px !important;
+}
+
+.MuiDialog-paper {
+  border-radius: 18px !important;
+
+  box-shadow: 0 24px 80px rgba(13, 40, 70, 0.22) !important;
+}
+
+.MuiDialogTitle-root {
+  padding: 25px 27px 12px !important;
+}
+
+.MuiDialogContent-root {
+  padding: 17px 27px 12px !important;
+}
+
+.MuiDialogActions-root {
+  padding: 18px 27px 25px !important;
+}
+
+/* --------------------------------------------------
+   Login
+-------------------------------------------------- */
+
+.login-page {
+  min-height: 100vh;
+
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.15fr)
+    minmax(380px, 0.85fr);
+
+  background:
+    radial-gradient(
+      circle at 18% 18%,
+      rgba(39, 189, 182, 0.18),
+      transparent 27%
+    ),
+    linear-gradient(135deg, #09223f, #154b73);
+}
+
+.login-hero {
+  padding: 10vh 8vw;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+
+  color: #ffffff;
+}
+
+.login-hero h2 {
+  max-width: 650px;
+  line-height: 1.04;
+}
+
+.login-hero h6 {
+  max-width: 610px;
+
+  margin-top: 22px;
+
+  color: #c4d8e9;
+  line-height: 1.55;
+}
+
+.hero-icon {
+  width: 72px !important;
+  height: 72px !important;
+
+  margin-bottom: 30px;
+  padding: 16px;
+
+  color: #ffffff;
+
+  background: linear-gradient(135deg, #0e9f9a, #24bdb5);
+
+  border-radius: 20px;
+
+  box-shadow: 0 15px 35px rgba(14, 159, 154, 0.28);
+}
+
+.login-card {
+  width: min(440px, 90%);
+
+  align-self: center;
+  justify-self: center;
+
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.25) !important;
+}
+
+/* --------------------------------------------------
+   Loading/error layout
+-------------------------------------------------- */
+
+.center-page {
+  min-height: 100vh;
+
+  padding: 30px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+
+  background: #f5f7fb;
+}
+
+/* --------------------------------------------------
+   Responsive
+-------------------------------------------------- */
+
+@media (max-width: 1000px) {
+  .sidebar {
+    width: 210px;
+  }
+
+  .content {
+    margin-left: 210px;
+    padding-left: 22px;
+    padding-right: 22px;
+  }
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    height: 68px;
+    padding: 0 16px;
+  }
+  .topbar-user-copy,
+  .topbar > .MuiChip-root {
+    display: none;
+  }
+  .topbar-mark {
+    width: 38px;
+    height: 38px;
+  }
+  .login-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 25px;
+  }
+
+  .login-hero {
+    display: none;
+  }
+
+  .sidebar {
+    position: static;
+
+    width: 100%;
+    min-height: auto;
+  }
+
+  .content {
+    margin-left: 0;
+    padding: 28px 16px;
+  }
+
+  .topbar {
+    position: static;
+  }
+}
