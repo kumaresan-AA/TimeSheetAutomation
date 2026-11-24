@@ -20,6 +20,6 @@ cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173. API docs: http://localhost:8000/docs.
+Open http://localhost:5174. API docs: http://localhost:8000/docs.
 
 The user entry form mirrors Timesheet_Manjula.xlsx: Date, Total Hrs, Type, Fund, ID, Task, Client Name, Comments, and Process Supported. Manager is read-only. Admin maintains Funds and Tasks and can delete only unused master records.
