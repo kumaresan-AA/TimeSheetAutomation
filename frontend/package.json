@@ -14,7 +14,8 @@
     "react": "latest",
     "react-dom": "latest",
     "recharts": "latest",
-    "vite": "latest"
+    "vite": "latest",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "prettier": "^3.10.1"

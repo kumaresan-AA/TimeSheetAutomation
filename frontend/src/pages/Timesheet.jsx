@@ -1,15 +1,24 @@
-import { AddRounded, DeleteRounded, EditRounded } from "@mui/icons-material";
+import { useState } from "react";
+import {
+  AddRounded,
+  DeleteRounded,
+  EditRounded,
+  UploadFileRounded,
+} from "@mui/icons-material";
 import {
   Button,
   Card,
   CardContent,
   IconButton,
+  Stack,
   Typography,
 } from "@mui/material";
 import { api } from "../api";
 import { EntriesTable, Metrics, PageHeader } from "../components/Shared";
+import { BulkImportDialog } from "../components/BulkImportDialog";
 
-export function Timesheet({ data, edit, reload, notify }) {
+export function Timesheet({ user, data, edit, reload, notify }) {
+  const [bulkOpen, setBulkOpen] = useState(false);
   const total = data.entries.reduce(
     (sum, row) => sum + Number(row.total_hrs || 0),
     0,
@@ -26,13 +35,22 @@ export function Timesheet({ data, edit, reload, notify }) {
         title="My Timesheet"
         subtitle="Capture time using Admin-maintained dropdowns."
         action={
-          <Button
-            variant="contained"
-            startIcon={<AddRounded />}
-            onClick={() => edit({})}
-          >
-            Add time entry
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              variant="outlined"
+              startIcon={<UploadFileRounded />}
+              onClick={() => setBulkOpen(true)}
+            >
+              Bulk Import
+            </Button>
+            <Button
+              variant="contained"
+              startIcon={<AddRounded />}
+              onClick={() => edit({})}
+            >
+              Add time entry
+            </Button>
+          </Stack>
         }
       />
       <Metrics
@@ -70,6 +88,22 @@ export function Timesheet({ data, edit, reload, notify }) {
           />
         </CardContent>
       </Card>
+      {bulkOpen && (
+        <BulkImportDialog
+          user={user}
+          funds={data.funds}
+          tasks={data.tasks}
+          clients={data.clients}
+          processes={data.processes}
+          allocationGroups={data.allocationGroups}
+          close={() => setBulkOpen(false)}
+          done={(count) => {
+            setBulkOpen(false);
+            notify(`${count} time entries imported`);
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

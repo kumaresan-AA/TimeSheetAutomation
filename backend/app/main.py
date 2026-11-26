@@ -326,6 +326,10 @@ class EntryIn(BaseModel):
     process_supported: str
 
 
+class BulkEntryIn(BaseModel):
+    entries: list[EntryIn] = Field(min_length=1)
+
+
 class MasterIn(BaseModel):
     name: str
     code: str = ""
@@ -823,6 +827,24 @@ def create_entry(
     db.refresh(entry)
 
     return entry_to_dict(entry)
+
+
+@app.post("/api/entries/bulk")
+def create_entries_bulk(
+    payload: BulkEntryIn,
+    db: Session = Depends(get_db),
+):
+    for payload_entry in payload.entries:
+        validate_entry_master_data(payload_entry, db)
+
+    entries = [Entry(**payload_entry.model_dump()) for payload_entry in payload.entries]
+    db.add_all(entries)
+    db.commit()
+
+    for entry in entries:
+        db.refresh(entry)
+
+    return [entry_to_dict(entry) for entry in entries]
 
 
 @app.put("/api/entries/{entry_id}")
