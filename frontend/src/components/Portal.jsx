@@ -1,8 +1,21 @@
 import { useEffect, useState } from "react";
 import {
+  AccountTreeRounded,
   AccessTimeRounded,
+  AssessmentRounded,
+  BusinessRounded,
+  CalendarMonthRounded,
+  ChecklistRounded,
+  CloseRounded,
+  EventAvailableRounded,
+  GroupsRounded,
+  HomeWorkRounded,
   LogoutRounded,
+  MenuRounded,
+  PaidRounded,
+  QueryStatsRounded,
   ShieldRounded,
+  ViewWeekRounded,
 } from "@mui/icons-material";
 import {
   Alert,
@@ -11,8 +24,8 @@ import {
   Button,
   Card,
   CardContent,
-  Chip,
   CircularProgress,
+  Drawer,
   IconButton,
   Paper,
   Snackbar,
@@ -21,7 +34,7 @@ import {
 } from "@mui/material";
 import { api } from "../api";
 import { EntryDialog } from "./EntryDialog";
-import { EntriesTable } from "./Shared";
+import { EntriesTable, Metrics, PageHeader } from "./Shared";
 import { Timesheet } from "../pages/Timesheet";
 import { Team } from "../pages/Team";
 import { MySummary } from "../pages/MySummary";
@@ -52,6 +65,7 @@ export function Portal({ user, logout }) {
   const [loadError, setLoadError] = useState("");
   const [entryDialog, setEntryDialog] = useState(null);
   const [notice, setNotice] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -140,83 +154,176 @@ export function Portal({ user, logout }) {
   const navigation =
     user.role === "USER"
       ? [
-          ["timesheet", "My Timesheet"],
-          ["my-summary", "My Summary"],
+          ["timesheet", "My Timesheet", CalendarMonthRounded],
+          ["my-summary", "My Summary", QueryStatsRounded],
         ]
       : user.role === "MANAGER"
         ? [
-            ["team", "Team Timesheets"],
-            ["weekly-timesheet", "Weekly Timesheet"],
-            ["weekly-utilization", "Weekly Utilization"],
+            ["team", "Team Timesheets", GroupsRounded],
+            ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
+            ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
           ]
         : [
-            ["funds", "Funds"],
-            ["tasks", "Tasks"],
-            ["clients", "Clients"],
-            ["processes", "Processes"],
-            ["allocation-groups", "Allocation Groups"],
-            ["all-entries", "All Entries"],
-            ["weekly-timesheet", "Weekly Timesheet"],
-            ["weekly-utilization", "Weekly Utilization"],
+            ["funds", "Funds", PaidRounded],
+            ["tasks", "Tasks", ChecklistRounded],
+            ["clients", "Clients", BusinessRounded],
+            ["processes", "Processes", AccountTreeRounded],
+            ["allocation-groups", "Allocation Groups", HomeWorkRounded],
+            ["all-entries", "All Entries", EventAvailableRounded],
+            ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
+            ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
           ];
 
-  return (
-    <Box>
-      <Box component="header" className="topbar">
-        <Stack
-          direction="row"
-          spacing={1.25}
-          sx={{ flexGrow: 1, alignItems: "center" }}
-        >
-          <Box className="topbar-mark">
+  const activePage =
+    navigation.find(([key]) => key === page)?.[1] || "Workspace";
+  const today = new Intl.DateTimeFormat("en", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date());
+  const entryMetrics = [
+    ["Total entries", data.entries.length],
+    [
+      "Total hours",
+      data.entries
+        .reduce((total, entry) => total + (Number(entry.total_hrs) || 0), 0)
+        .toFixed(2),
+    ],
+    ["Work days", new Set(data.entries.map((entry) => entry.work_date)).size],
+    [
+      "Fund groups",
+      new Set(data.entries.map((entry) => entry.fund || "General")).size,
+    ],
+  ];
+
+  function navigateTo(key) {
+    setPage(key);
+    setMobileNavOpen(false);
+  }
+
+  function navigationPanel() {
+    return (
+      <>
+        <Box className="sidebar-brand">
+          <Box className="brand-mark">
             <AccessTimeRounded />
           </Box>
           <Box>
-            <Typography variant="h6" fontWeight={900} sx={{ lineHeight: 1.1 }}>
-              TimeTrack
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Time & Utilization Workspace
-            </Typography>
+            <Typography className="brand-name">TimeTrack</Typography>
+            <Typography className="brand-caption">WORKSPACE</Typography>
           </Box>
-          <Chip size="small" label="POC" color="secondary" sx={{ ml: 1 }} />
-        </Stack>
-        <Box className="topbar-user">
-          <Avatar sx={{ width: 38, height: 38, bgcolor: "#173b67" }}>
-            {user.name?.[0] || "U"}
-          </Avatar>
-          <Box className="topbar-user-copy">
-            <b>{user.name}</b>
-            <Typography variant="caption" display="block">
-              {user.role}
-            </Typography>
-          </Box>
-          <IconButton onClick={logout} aria-label="Sign out">
-            <LogoutRounded />
+          <IconButton
+            className="mobile-nav-close"
+            aria-label="Close navigation"
+            onClick={() => setMobileNavOpen(false)}
+          >
+            <CloseRounded />
           </IconButton>
         </Box>
-      </Box>
+        <Typography className="sidebar-label">YOUR WORKSPACE</Typography>
+        <Box component="nav" className="sidebar-navigation">
+          {navigation.map(([key, label, Icon]) => (
+            <Button
+              key={key}
+              className={`nav-link ${page === key ? "selected" : ""}`}
+              onClick={() => navigateTo(key)}
+              startIcon={<Icon />}
+            >
+              {label}
+            </Button>
+          ))}
+        </Box>
+        <Box className="sidebar-bottom">
+          <Paper className="role-note">
+            <ShieldRounded />
+            <Box>
+              <Typography className="role-note-title">
+                {user.role === "MANAGER"
+                  ? "Manager access"
+                  : user.role === "ADMIN"
+                    ? "Admin workspace"
+                    : "Personal workspace"}
+              </Typography>
+              <Typography className="role-note-copy">
+                {user.role === "MANAGER"
+                  ? "Read-only team access"
+                  : user.role === "ADMIN"
+                    ? "Manage masters and reports"
+                    : "Only you can see your timesheet"}
+              </Typography>
+            </Box>
+          </Paper>
+          <Box className="sidebar-profile">
+            <Avatar className="profile-avatar">{user.name?.[0] || "U"}</Avatar>
+            <Box className="profile-copy">
+              <Typography className="profile-name">{user.name}</Typography>
+              <Typography className="profile-role">{user.role}</Typography>
+            </Box>
+            <IconButton
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={logout}
+              className="sign-out-button"
+            >
+              <LogoutRounded />
+            </IconButton>
+          </Box>
+        </Box>
+      </>
+    );
+  }
+
+  return (
+    <Box className="portal-shell">
       <Box component="aside" className="sidebar">
-        <Typography variant="overline">WORKSPACE</Typography>
-        {navigation.map(([key, label]) => (
-          <Button
-            key={key}
-            className={page === key ? "selected" : ""}
-            onClick={() => setPage(key)}
-          >
-            {label}
-          </Button>
-        ))}
-        <Paper className="role-note">
-          <ShieldRounded />
-          {user.role === "MANAGER"
-            ? "Read-only access to all users"
-            : user.role === "ADMIN"
-              ? "Master-data administration"
-              : "Your timesheet only"}
-        </Paper>
+        {navigationPanel()}
       </Box>
-      <Box component="main" className="content">
+      <Drawer
+        open={mobileNavOpen}
+        onClose={() => setMobileNavOpen(false)}
+        className="mobile-navigation"
+        slotProps={{ paper: { className: "mobile-navigation-paper" } }}
+      >
+        {navigationPanel()}
+      </Drawer>
+      <Box component="header" className="portal-topbar">
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+          <IconButton
+            className="mobile-menu-button"
+            aria-label="Open navigation"
+            onClick={() => setMobileNavOpen(true)}
+          >
+            <MenuRounded />
+          </IconButton>
+          <Box className="breadcrumbs">
+            <Typography className="breadcrumb-parent">Workspace</Typography>
+            <Typography className="breadcrumb-divider">/</Typography>
+            <Typography className="breadcrumb-current">{activePage}</Typography>
+          </Box>
+        </Stack>
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+          <Box className="topbar-date">
+            <CalendarMonthRounded />
+            <Typography>{today}</Typography>
+          </Box>
+          <Box className="topbar-user">
+            <Avatar className="topbar-avatar">{user.name?.[0] || "U"}</Avatar>
+            <Box className="topbar-user-copy">
+              <Typography className="topbar-user-name">{user.name}</Typography>
+              <Typography className="topbar-user-role">{user.role}</Typography>
+            </Box>
+            <IconButton
+              onClick={logout}
+              aria-label="Sign out"
+              title="Sign out"
+              className="topbar-logout"
+            >
+              <LogoutRounded />
+            </IconButton>
+          </Box>
+        </Stack>
+      </Box>
+      <Box component="main" className="portal-main">
         {page === "timesheet" && (
           <Timesheet
             user={user}
@@ -230,7 +337,20 @@ export function Portal({ user, logout }) {
           <MySummary user={user} rows={data.weeklyTimesheet} />
         )}
         {page === "team" && <Team data={data} />}
-        {page === "all-entries" && <EntriesTable rows={data.entries} />}
+        {page === "all-entries" && (
+          <>
+            <PageHeader
+              title="All Entries"
+              subtitle="Browse time entries recorded across the workspace."
+            />
+            <Metrics items={entryMetrics} />
+            <Card>
+              <CardContent>
+                <EntriesTable rows={data.entries} />
+              </CardContent>
+            </Card>
+          </>
+        )}
         {page === "weekly-timesheet" && (
           <WeeklyTimesheet rows={data.weeklyTimesheet} />
         )}

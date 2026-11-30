@@ -1,8 +1,9 @@
 :root {
   font-family: Inter, "Segoe UI", Arial, sans-serif;
-
-  color: #172033;
-  background: #f3f6fa;
+  color: #17243b;
+  background: #f5f7fb;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
 }
 
 * {
@@ -17,13 +18,7 @@ body,
 
 body {
   margin: 0;
-  background:
-    radial-gradient(
-      circle at top right,
-      rgba(14, 159, 154, 0.06),
-      transparent 30%
-    ),
-    #f3f6fa;
+  background: #f5f7fb;
 }
 
 button,
@@ -32,332 +27,756 @@ textarea {
   font: inherit;
 }
 
-/* --------------------------------------------------
-   Top application header
--------------------------------------------------- */
-
-.topbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 1200;
-
-  height: 76px;
-  padding: 0 32px;
-
-  display: flex;
-  align-items: center;
-
-  background: rgba(255, 255, 255, 0.96);
-
-  border-bottom: 1px solid #e3e9f0;
-
-  box-shadow: 0 4px 18px rgba(23, 59, 103, 0.05);
-
-  backdrop-filter: blur(14px);
+::selection {
+  color: #14365d;
+  background: #c9f3ee;
 }
 
-.topbar-mark {
+.portal-shell {
+  --sidebar-width: 264px;
+  min-height: 100vh;
+  color: #18243a;
+  background:
+    radial-gradient(
+      ellipse at 92% 0%,
+      rgba(35, 181, 173, 0.055),
+      transparent 28%
+    ),
+    #f5f7fb;
+}
+
+.sidebar {
+  position: fixed;
+  z-index: 25;
+  inset: 0 auto 0 0;
+  width: var(--sidebar-width);
+  padding: 22px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.96);
+  border-right: 1px solid #e8edf4;
+  box-shadow: 8px 0 32px rgba(29, 48, 77, 0.025);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 0 10px 24px;
+}
+
+.brand-mark {
   width: 42px;
   height: 42px;
   display: grid;
   place-items: center;
-  color: #ffffff;
-  background: linear-gradient(135deg, #0e9f9a, #23b5ad);
-  border-radius: 12px;
-  box-shadow: 0 7px 16px rgba(14, 159, 154, 0.2);
+  flex: 0 0 auto;
+  color: #fff;
+  background: linear-gradient(145deg, #173b67, #2472a0);
+  border-radius: 14px;
+  box-shadow: 0 7px 16px rgba(23, 59, 103, 0.2);
+}
+
+.brand-mark .MuiSvgIcon-root {
+  font-size: 23px;
+}
+
+.brand-name {
+  color: #152943;
+  font-size: 18px !important;
+  font-weight: 850 !important;
+  letter-spacing: -0.5px !important;
+  line-height: 1.15 !important;
+}
+
+.brand-caption {
+  margin-top: 4px !important;
+  color: #8997aa;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  letter-spacing: 1.5px !important;
+}
+
+.sidebar-label {
+  margin: 14px 12px 10px !important;
+  color: #93a0b2;
+  font-size: 10px !important;
+  font-weight: 800 !important;
+  letter-spacing: 1.2px !important;
+}
+
+.sidebar-navigation {
+  display: grid;
+  gap: 5px;
+}
+
+.portal-shell .nav-link {
+  min-height: 46px;
+  padding: 0 13px;
+  justify-content: flex-start;
+  color: #68778c;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  transition:
+    color 150ms ease,
+    background 150ms ease,
+    transform 150ms ease;
+}
+
+.portal-shell .nav-link .MuiButton-startIcon {
+  margin-right: 12px;
+  color: #93a1b4;
+}
+
+.portal-shell .nav-link .MuiSvgIcon-root {
+  font-size: 20px;
+}
+
+.portal-shell .nav-link:hover {
+  color: #1d426a;
+  background: #f2f6fb;
+  transform: translateX(2px);
+}
+
+.portal-shell .nav-link.selected {
+  color: #174c73;
+  background: #eaf5f7;
+  font-weight: 750;
+}
+
+.portal-shell .nav-link.selected .MuiButton-startIcon {
+  color: #138f96;
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+}
+
+.role-note {
+  margin: 14px 0 18px;
+  padding: 14px !important;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  color: #1b817f !important;
+  background: #f0f8f8 !important;
+  border: 1px solid #e0f0ef;
+  border-radius: 13px !important;
+  box-shadow: none !important;
+}
+
+.role-note > .MuiSvgIcon-root {
+  margin-top: 2px;
+  font-size: 19px;
+}
+
+.role-note-title {
+  color: #274c5b;
+  font-size: 12px !important;
+  font-weight: 750 !important;
+}
+
+.role-note-copy {
+  margin-top: 3px !important;
+  color: #718692;
+  font-size: 11px !important;
+  line-height: 1.4 !important;
+}
+
+.sidebar-profile {
+  min-height: 64px;
+  padding: 12px 4px 2px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid #edf0f5;
+}
+
+.profile-avatar,
+.topbar-avatar {
+  width: 37px !important;
+  height: 37px !important;
+  color: #175c6b !important;
+  background: #dff3f1 !important;
+  font-size: 14px !important;
+  font-weight: 800 !important;
+}
+
+.profile-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-name,
+.topbar-user-name {
+  overflow: hidden;
+  color: #26364d;
+  font-size: 12px !important;
+  font-weight: 750 !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-role,
+.topbar-user-role {
+  margin-top: 3px !important;
+  color: #8996a8;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.35px !important;
+  text-transform: capitalize;
+}
+
+.portal-shell .sign-out-button,
+.portal-shell .topbar-logout {
+  color: #8290a2;
+  border-radius: 10px;
+}
+
+.portal-shell .sign-out-button:hover,
+.portal-shell .topbar-logout:hover {
+  color: #b34e51;
+  background: #fff1f1;
+}
+
+.portal-topbar {
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  min-height: 76px;
+  margin-left: var(--sidebar-width);
+  padding: 0 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background: rgba(255, 255, 255, 0.88);
+  border-bottom: 1px solid rgba(228, 234, 242, 0.9);
+  backdrop-filter: blur(18px);
+}
+
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.breadcrumb-parent,
+.breadcrumb-divider {
+  color: #98a4b4;
+  font-size: 12px !important;
+  font-weight: 550 !important;
+}
+
+.breadcrumb-current {
+  color: #263952;
+  font-size: 13px !important;
+  font-weight: 750 !important;
+}
+
+.topbar-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  color: #66758a;
+  background: #f6f8fb;
+  border: 1px solid #edf0f5;
+  border-radius: 10px;
+}
+
+.topbar-date .MuiSvgIcon-root {
+  color: #7890a6;
+  font-size: 17px;
+}
+
+.topbar-date .MuiTypography-root {
+  font-size: 11px;
+  font-weight: 650;
 }
 
 .topbar-user {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding-left: 16px;
+  border-left: 1px solid #edf0f5;
 }
 
 .topbar-user-copy {
   min-width: 88px;
 }
 
-.topbar-user-copy b {
-  display: block;
-  color: #1b2b42;
-  font-size: 14px;
+.mobile-menu-button,
+.mobile-nav-close {
+  display: none !important;
 }
 
-.topbar-user-copy .MuiTypography-caption {
-  color: #8491a3;
+.portal-main {
+  min-height: calc(100vh - 76px);
+  margin-left: var(--sidebar-width);
+  padding: 36px 38px 56px;
 }
 
-/* --------------------------------------------------
-   Sidebar
--------------------------------------------------- */
-
-.sidebar {
-  position: fixed;
-  top: 76px;
-  bottom: 0;
-  left: 0;
-
-  width: 248px;
-  padding: 22px 14px;
-
-  overflow-y: auto;
-
-  color: #ffffff;
-
-  background: linear-gradient(180deg, #102c4f 0%, #0a213d 100%);
-
-  box-shadow: 8px 0 28px rgba(10, 33, 61, 0.08);
-}
-
-.sidebar .MuiTypography-overline-root {
-  display: block;
-
-  margin: 0 12px 10px;
-
-  color: #86a3c3;
-
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 1.4px;
-}
-
-.sidebar .MuiButton-root {
-  width: 100%;
-  min-height: 46px;
-
-  margin: 5px 0;
-  padding: 10px 14px;
-
-  justify-content: flex-start;
-
-  color: #c8d6e6;
-  background: transparent;
-
-  border-radius: 10px;
-
-  font-size: 14px;
-  font-weight: 650;
-
-  text-transform: none;
-
-  transition:
-    background-color 150ms ease,
-    color 150ms ease,
-    transform 150ms ease;
-}
-
-.sidebar .MuiButton-root:hover {
-  color: #ffffff;
-
-  background: rgba(255, 255, 255, 0.08);
-
-  transform: translateX(2px);
-}
-
-.sidebar .MuiButton-root.selected {
-  color: #ffffff;
-
-  background: linear-gradient(90deg, #0e9f9a, #138d9e);
-
-  box-shadow: 0 7px 18px rgba(14, 159, 154, 0.24);
-}
-
-.role-note {
-  margin-top: 28px;
-  padding: 14px !important;
-
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-
-  color: #d0deec !important;
-  background: rgba(255, 255, 255, 0.07) !important;
-
-  border: 1px solid rgba(255, 255, 255, 0.08);
-
-  box-shadow: none !important;
-
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-/* --------------------------------------------------
-   Main content
--------------------------------------------------- */
-
-.content {
-  min-height: 100vh;
-
-  margin-left: 248px;
-  padding: 108px 36px 48px;
-}
-
-.content > * {
-  max-width: 1600px;
-  margin-left: auto;
+.portal-main > * {
+  max-width: 1480px;
   margin-right: auto;
+  margin-left: auto;
 }
 
-/* --------------------------------------------------
-   Cards
--------------------------------------------------- */
+.page-header {
+  margin-bottom: 26px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+}
 
-.MuiCard-root {
+.page-heading {
+  min-width: 0;
+}
+
+.page-eyebrow {
+  margin-bottom: 7px !important;
+  color: #168b8c;
+  font-size: 9px !important;
+  font-weight: 850 !important;
+  letter-spacing: 1.6px !important;
+}
+
+.page-title {
+  color: #192b43;
+  font-size: clamp(26px, 2.4vw, 33px) !important;
+  font-weight: 820 !important;
+  letter-spacing: -1.15px !important;
+  line-height: 1.15 !important;
+}
+
+.page-subtitle {
+  max-width: 760px;
+  margin-top: 8px !important;
+  color: #7d8b9e;
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+}
+
+.page-header-actions {
+  flex: 0 0 auto;
+}
+
+.portal-shell .MuiButton-root,
+.portal-dialog .MuiButton-root {
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.portal-shell .MuiButton-contained,
+.portal-dialog .MuiButton-contained {
+  color: #fff;
+  background: linear-gradient(135deg, #173b67, #246595);
+  box-shadow: 0 5px 13px rgba(23, 59, 103, 0.16);
+}
+
+.portal-shell .MuiButton-contained:hover,
+.portal-dialog .MuiButton-contained:hover {
+  background: linear-gradient(135deg, #123253, #1d567f);
+  box-shadow: 0 7px 17px rgba(23, 59, 103, 0.2);
+}
+
+.portal-shell .MuiButton-outlined,
+.portal-dialog .MuiButton-outlined {
+  color: #315a7d;
+  background: rgba(255, 255, 255, 0.75);
+  border-color: #dce5ee;
+}
+
+.portal-shell .MuiButton-outlined:hover,
+.portal-dialog .MuiButton-outlined:hover {
+  background: #f4f8fb;
+  border-color: #b9cddd;
+}
+
+.portal-shell .MuiCard-root {
   overflow: hidden;
-
-  background: #ffffff;
-
-  border: 1px solid #e4eaf1;
-
-  border-radius: 18px !important;
-
-  box-shadow: 0 10px 34px rgba(20, 48, 82, 0.07) !important;
+  background: #fff;
+  border: 1px solid #e8edf3;
+  border-radius: 16px !important;
+  box-shadow: 0 5px 20px rgba(25, 45, 72, 0.035) !important;
 }
 
-.metric {
-  position: relative;
-  min-height: 132px;
+.portal-shell .MuiCardContent-root {
+  padding: 23px !important;
+}
+
+.portal-shell .MuiCardContent-root:last-child {
+  padding-bottom: 23px !important;
+}
+
+.metrics-grid {
+  margin-bottom: 22px !important;
+}
+
+.metric-card {
+  height: 100%;
+  min-height: 126px;
   transition:
     transform 160ms ease,
-    box-shadow 160ms ease;
+    box-shadow 160ms ease,
+    border-color 160ms ease;
 }
 
-.metric:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 14px 36px rgba(20, 48, 82, 0.11) !important;
+.metric-card:hover {
+  transform: translateY(-2px);
+  border-color: #d9e8ed;
+  box-shadow: 0 10px 26px rgba(25, 45, 72, 0.07) !important;
 }
 
-.metric::before {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-
-  height: 4px;
-
-  content: "";
-
-  background: linear-gradient(90deg, #0e9f9a, #2bbbad);
+.portal-shell .metric-content {
+  padding: 19px 20px !important;
 }
 
-.metric:nth-child(2n)::before {
-  background: linear-gradient(90deg, #3867d6, #5b8def);
+.metric-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 
-.metric:nth-child(3n)::before {
-  background: linear-gradient(90deg, #f2a93b, #ffca63);
+.metric-label {
+  color: #76869a;
+  font-size: 11px !important;
+  font-weight: 650 !important;
+  letter-spacing: 0.1px !important;
 }
 
-.metric .MuiCardContent-root {
-  padding: 26px !important;
+.metric-icon {
+  width: 31px;
+  height: 31px;
+  display: grid;
+  place-items: center;
+  color: #198f90;
+  background: #eaf7f5;
+  border-radius: 9px;
 }
 
-.metric .MuiTypography-h4 {
-  margin-top: 9px;
-  color: #173b67;
-  letter-spacing: -1px;
+.metric-icon .MuiSvgIcon-root {
+  font-size: 18px;
 }
 
-/* --------------------------------------------------
-   Buttons
--------------------------------------------------- */
-
-.MuiButton-contained {
-  color: #ffffff;
-
-  background: linear-gradient(90deg, #173b67, #245b91) !important;
-
-  box-shadow: 0 7px 18px rgba(23, 59, 103, 0.2) !important;
-
-  text-transform: none !important;
-  font-weight: 750 !important;
+.metric-card:nth-of-type(4n + 2) .metric-icon {
+  color: #5078b9;
+  background: #eef3fb;
 }
 
-.MuiButton-contained:hover {
-  box-shadow: 0 9px 22px rgba(23, 59, 103, 0.28) !important;
+.metric-card:nth-of-type(4n + 3) .metric-icon {
+  color: #bd8b38;
+  background: #fbf5e9;
 }
 
-/* --------------------------------------------------
-   Tables
--------------------------------------------------- */
+.metric-value {
+  margin-top: 11px !important;
+  color: #1b3655;
+  font-size: clamp(23px, 2vw, 30px) !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.9px !important;
+  line-height: 1.1 !important;
+}
 
-.MuiTableContainer-root {
-  border: 1px solid #e7ecf2;
-
+.portal-shell .data-table-container {
+  overflow: auto;
+  border: 1px solid #e8edf3;
   border-radius: 12px;
-  overflow: hidden;
 }
 
-.MuiTableHead-root {
-  background: #eef3f8;
+.page-table-container {
+  overflow: auto;
+  border: 1px solid #e8edf3;
+  border-radius: 12px;
 }
 
-.MuiTableCell-head {
-  color: #30455f !important;
+.portal-shell .master-data-table {
+  min-width: 820px;
+}
 
-  background: #eef3f8 !important;
+.portal-shell .weekly-table {
+  min-width: 800px;
+}
 
-  font-size: 12px !important;
-  font-weight: 850 !important;
-  letter-spacing: 0.25px;
+.table-toolbar {
+  margin-bottom: 15px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
 
+.table-toolbar .MuiTextField-root {
+  width: min(300px, 100%);
+}
+
+.chart-heading {
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.portal-shell .data-table {
+  min-width: 1180px;
+}
+
+.portal-shell .data-table .MuiTableCell-root:not(.table-comments) {
   white-space: nowrap;
 }
 
-.MuiTableCell-root {
-  padding: 14px 16px !important;
-
-  border-color: #edf1f5 !important;
-
-  vertical-align: top;
+.portal-shell .MuiTableHead-root {
+  background: #f7f9fc;
 }
 
-.MuiTableRow-root:hover {
-  background: rgba(14, 159, 154, 0.035);
+.portal-shell .MuiTableCell-head {
+  height: 45px;
+  color: #738197 !important;
+  background: #f7f9fc !important;
+  border-bottom: 1px solid #e8edf3 !important;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.75px !important;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
-/* --------------------------------------------------
-   Inputs and dialogs
--------------------------------------------------- */
-
-.MuiOutlinedInput-root {
-  background: #ffffff;
-
-  border-radius: 10px !important;
+.portal-shell .MuiTableCell-root {
+  padding: 13px 15px !important;
+  color: #637287;
+  border-color: #eef1f5 !important;
+  font-size: 11px;
+  vertical-align: middle;
 }
 
-.MuiDialog-paper {
+.portal-shell .MuiTableBody-root .MuiTableRow-root {
+  transition: background 120ms ease;
+}
+
+.portal-shell .MuiTableBody-root .MuiTableRow-root:hover {
+  background: #f8fbfd;
+}
+
+.portal-shell .table-primary {
+  color: #2b3c53;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+}
+
+.portal-shell .table-secondary {
+  color: #8290a2;
+  font-size: 10px !important;
+}
+
+.portal-shell .table-hours {
+  color: #254c6c;
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  white-space: nowrap;
+}
+
+.table-hours span {
+  color: #97a2b1;
+  font-size: 9px;
+  font-weight: 550;
+}
+
+.portal-shell .work-type-chip,
+.portal-shell .process-chip {
+  height: 23px;
+  color: #54708a;
+  background: #f1f5f8;
+  border: 1px solid #e7edf2;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.portal-shell .work-type-chip .MuiChip-label,
+.portal-shell .process-chip .MuiChip-label {
+  padding: 0 8px;
+}
+
+.portal-shell .table-comments {
+  min-width: 180px;
+  max-width: 290px;
+  line-height: 1.55;
+}
+
+.empty-table-state {
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #93a1b2;
+}
+
+.empty-table-state .MuiSvgIcon-root {
+  margin-bottom: 4px;
+  color: #a7c7ce;
+  font-size: 28px;
+}
+
+.empty-table-state .MuiTypography-root:first-of-type {
+  color: #475b73;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.empty-table-state .MuiTypography-root:last-of-type {
+  color: #98a4b3;
+  font-size: 10px;
+}
+
+.summary-card-content {
+  min-height: 100%;
+}
+
+.summary-card-heading {
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.summary-card-eyebrow {
+  color: #168b8c;
+  font-size: 9px !important;
+  font-weight: 800 !important;
+  letter-spacing: 1px !important;
+}
+
+.summary-card-title {
+  margin-top: 4px !important;
+  color: #263a53;
+  font-size: 15px !important;
+  font-weight: 780 !important;
+  letter-spacing: -0.2px !important;
+}
+
+.portal-shell .compact-table {
+  min-width: 0;
+}
+
+.portal-shell .compact-table .MuiTableCell-root {
+  padding: 11px 12px !important;
+}
+
+.portal-shell .MuiOutlinedInput-root {
+  color: #30425a;
+  background: #fff;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.portal-shell .MuiInputLabel-root {
+  color: #75859a;
+  font-size: 12px;
+}
+
+.portal-shell .MuiOutlinedInput-notchedOutline {
+  border-color: #dfe6ee;
+}
+
+.portal-shell .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
+  border-color: #b8c9d8;
+}
+
+.portal-shell .Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: #178f91 !important;
+  border-width: 1px !important;
+}
+
+.portal-shell .MuiIconButton-root {
+  border-radius: 9px;
+}
+
+.portal-dialog {
+  overflow: hidden;
+  border: 1px solid #e7edf3;
   border-radius: 18px !important;
-
-  box-shadow: 0 24px 80px rgba(13, 40, 70, 0.22) !important;
+  box-shadow: 0 24px 80px rgba(13, 40, 70, 0.2) !important;
 }
 
-.MuiDialogTitle-root {
-  padding: 25px 27px 12px !important;
+.portal-dialog .MuiDialogTitle-root {
+  padding: 24px 26px 8px !important;
+  color: #1c3049;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
 }
 
-.MuiDialogContent-root {
-  padding: 17px 27px 12px !important;
+.portal-dialog .MuiDialogContent-root {
+  padding: 18px 26px 16px !important;
 }
 
-.MuiDialogActions-root {
-  padding: 18px 27px 25px !important;
+.portal-dialog .MuiDialogActions-root {
+  padding: 14px 26px 22px !important;
 }
 
-/* --------------------------------------------------
-   Login
--------------------------------------------------- */
+.portal-dialog .MuiOutlinedInput-root {
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.portal-dialog .MuiTableHead-root {
+  background: #f6f9fc;
+}
+
+.portal-dialog .MuiTableCell-head {
+  color: #718197;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.portal-dialog .MuiTableCell-root {
+  padding: 11px 12px;
+  border-color: #edf1f5;
+  font-size: 11px;
+}
+
+.mobile-navigation-paper {
+  width: min(300px, calc(100vw - 42px));
+  padding: 22px 16px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+.center-page {
+  min-height: 100vh;
+  padding: 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  background: #f5f7fb;
+}
 
 .login-page {
   min-height: 100vh;
-
   display: grid;
   grid-template-columns:
     minmax(0, 1.15fr)
     minmax(380px, 0.85fr);
-
   background:
     radial-gradient(
       circle at 18% 18%,
@@ -369,11 +788,9 @@ textarea {
 
 .login-hero {
   padding: 10vh 8vw;
-
   display: flex;
   flex-direction: column;
   justify-content: center;
-
   color: #ffffff;
 }
 
@@ -384,9 +801,7 @@ textarea {
 
 .login-hero h6 {
   max-width: 610px;
-
   margin-top: 22px;
-
   color: #c4d8e9;
   line-height: 1.55;
 }
@@ -394,100 +809,160 @@ textarea {
 .hero-icon {
   width: 72px !important;
   height: 72px !important;
-
   margin-bottom: 30px;
   padding: 16px;
-
   color: #ffffff;
-
   background: linear-gradient(135deg, #0e9f9a, #24bdb5);
-
   border-radius: 20px;
-
   box-shadow: 0 15px 35px rgba(14, 159, 154, 0.28);
 }
 
 .login-card {
   width: min(440px, 90%);
-
   align-self: center;
   justify-self: center;
-
   box-shadow: 0 28px 90px rgba(0, 0, 0, 0.25) !important;
 }
 
-/* --------------------------------------------------
-   Loading/error layout
--------------------------------------------------- */
-
-.center-page {
-  min-height: 100vh;
-
-  padding: 30px;
-
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  align-items: center;
-  justify-content: center;
-
-  background: #f5f7fb;
-}
-
-/* --------------------------------------------------
-   Responsive
--------------------------------------------------- */
-
-@media (max-width: 1000px) {
-  .sidebar {
-    width: 210px;
+@media (max-width: 1100px) {
+  .portal-shell {
+    --sidebar-width: 236px;
   }
 
-  .content {
-    margin-left: 210px;
-    padding-left: 22px;
-    padding-right: 22px;
+  .portal-topbar {
+    padding-right: 24px;
+    padding-left: 24px;
+  }
+
+  .portal-main {
+    padding-right: 24px;
+    padding-left: 24px;
   }
 }
 
 @media (max-width: 760px) {
-  .topbar {
-    height: 68px;
-    padding: 0 16px;
-  }
-  .topbar-user-copy,
-  .topbar > .MuiChip-root {
+  .sidebar {
     display: none;
   }
-  .topbar-mark {
-    width: 38px;
-    height: 38px;
+
+  .portal-topbar {
+    min-height: 66px;
+    margin-left: 0;
+    padding: 0 16px;
   }
+
+  .mobile-menu-button {
+    display: inline-flex !important;
+    margin-left: -8px !important;
+    color: #48617a !important;
+  }
+
+  .mobile-nav-close {
+    display: inline-flex !important;
+    margin-left: auto !important;
+    color: #77869a !important;
+  }
+
+  .portal-main {
+    min-height: calc(100vh - 66px);
+    margin-left: 0;
+    padding: 27px 18px 42px;
+  }
+
+  .topbar-date {
+    display: none;
+  }
+
+  .topbar-user {
+    padding-left: 10px;
+  }
+
+  .topbar-user-copy {
+    display: none;
+  }
+
+  .portal-shell .topbar-logout {
+    display: none;
+  }
+
+  .page-header {
+    margin-bottom: 21px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .page-header-actions {
+    width: 100%;
+  }
+
+  .page-header-actions > * {
+    flex-wrap: wrap;
+  }
+
+  .page-header-actions > .MuiStack-root {
+    width: 100%;
+  }
+
+  .table-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .table-toolbar .MuiTextField-root {
+    width: 100%;
+  }
+
+  .portal-shell .MuiCardContent-root {
+    padding: 17px !important;
+  }
+
+  .portal-shell .MuiCardContent-root:last-child {
+    padding-bottom: 17px !important;
+  }
+
+  .portal-shell .metric-content {
+    padding: 17px !important;
+  }
+
+  .metrics-grid {
+    margin-bottom: 17px !important;
+  }
+
+  .metric-card {
+    min-height: 112px;
+  }
+
   .login-page {
     display: flex;
     align-items: center;
     justify-content: center;
-
     padding: 25px;
   }
 
   .login-hero {
     display: none;
   }
+}
 
-  .sidebar {
-    position: static;
-
-    width: 100%;
-    min-height: auto;
+@media (max-width: 420px) {
+  .portal-topbar {
+    padding-right: 12px;
+    padding-left: 12px;
   }
 
-  .content {
-    margin-left: 0;
-    padding: 28px 16px;
+  .breadcrumb-parent,
+  .breadcrumb-divider {
+    display: none;
   }
 
-  .topbar {
-    position: static;
+  .page-title {
+    font-size: 26px !important;
+  }
+
+  .portal-shell .page-header-actions .MuiButton-root {
+    padding-right: 12px;
+    padding-left: 12px;
+    font-size: 11px;
   }
 }

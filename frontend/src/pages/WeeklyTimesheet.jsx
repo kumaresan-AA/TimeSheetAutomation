@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { VisibilityRounded } from "@mui/icons-material";
 import {
+  Box,
   Button,
   Card,
   CardContent,
@@ -9,6 +10,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography,
@@ -26,56 +28,73 @@ export function WeeklyTimesheet({ rows }) {
       />
       <Card>
         <CardContent>
-          <Table>
-            <TableHead>
-              <TableRow>
-                {[
-                  "Employee",
-                  "Process",
-                  "Expected",
-                  "Recorded",
-                  "Extra / Missing",
-                  "Utilization",
-                  "Details",
-                ].map((heading) => (
-                  <TableCell key={heading}>{heading}</TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.employee_id}>
-                  <TableCell>
-                    <b>{row.employee}</b>
-                  </TableCell>
-                  <TableCell>{row.process}</TableCell>
-                  <TableCell>{row.expected_hours}</TableCell>
-                  <TableCell>{row.recorded_hours}</TableCell>
-                  <TableCell>{row.extra_missing_hours}</TableCell>
-                  <TableCell>
-                    <Chip
-                      label={`${row.utilization}%`}
-                      color={
-                        row.utilization > 100
-                          ? "warning"
-                          : row.utilization >= 80
-                            ? "success"
-                            : "default"
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Button
-                      startIcon={<VisibilityRounded />}
-                      onClick={() => setSelectedId(String(row.employee_id))}
-                    >
-                      View
-                    </Button>
-                  </TableCell>
+          <Box className="table-toolbar">
+            <Box>
+              <Typography className="summary-card-eyebrow">
+                TEAM OVERVIEW
+              </Typography>
+              <Typography className="summary-card-title">
+                Weekly employee totals
+              </Typography>
+            </Box>
+            <Chip
+              className="process-chip"
+              size="small"
+              label={`${rows.length} employees`}
+            />
+          </Box>
+          <TableContainer className="page-table-container">
+            <Table className="data-table weekly-table">
+              <TableHead>
+                <TableRow>
+                  {[
+                    "Employee",
+                    "Process",
+                    "Expected",
+                    "Recorded",
+                    "Extra / Missing",
+                    "Utilization",
+                    "Details",
+                  ].map((heading) => (
+                    <TableCell key={heading}>{heading}</TableCell>
+                  ))}
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.employee_id}>
+                    <TableCell>
+                      <b>{row.employee}</b>
+                    </TableCell>
+                    <TableCell>{row.process}</TableCell>
+                    <TableCell>{row.expected_hours}</TableCell>
+                    <TableCell>{row.recorded_hours}</TableCell>
+                    <TableCell>{row.extra_missing_hours}</TableCell>
+                    <TableCell>
+                      <Chip
+                        label={`${row.utilization}%`}
+                        color={
+                          row.utilization > 100
+                            ? "warning"
+                            : row.utilization >= 80
+                              ? "success"
+                              : "default"
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        startIcon={<VisibilityRounded />}
+                        onClick={() => setSelectedId(String(row.employee_id))}
+                      >
+                        View
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
         </CardContent>
       </Card>
       {selected && (

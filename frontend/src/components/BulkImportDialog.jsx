@@ -324,7 +324,12 @@ export function BulkImportDialog({
   }
 
   return (
-    <Dialog open fullWidth maxWidth="lg">
+    <Dialog
+      open
+      fullWidth
+      maxWidth="lg"
+      slotProps={{ paper: { className: "portal-dialog" } }}
+    >
       <DialogTitle>Bulk Import Time Entries</DialogTitle>
       <DialogContent>
         {error && (
@@ -385,6 +390,7 @@ export function BulkImportDialog({
           variant="contained"
           disabled={saving || parsedRows.length === 0}
           onClick={importRows}
+          sx={{ "&.Mui-disabled": { color: "#fff" } }}
         >
           {saving ? "Importing..." : `Import ${parsedRows.length} Entries`}
         </Button>

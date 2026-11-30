@@ -87,7 +87,12 @@ export function EntryDialog({
   }
 
   return (
-    <Dialog open fullWidth maxWidth="md">
+    <Dialog
+      open
+      fullWidth
+      maxWidth="md"
+      slotProps={{ paper: { className: "portal-dialog" } }}
+    >
       <DialogTitle>
         {current ? "Edit Time Entry" : "Add Time Entry"}
       </DialogTitle>

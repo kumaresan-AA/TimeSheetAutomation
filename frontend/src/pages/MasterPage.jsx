@@ -1,30 +1,40 @@
 import { useState } from "react";
-import { AddRounded, DeleteRounded, EditRounded } from "@mui/icons-material";
+import {
+  AddRounded,
+  DeleteRounded,
+  EditRounded,
+  SearchRounded,
+} from "@mui/icons-material";
 import {
   Alert,
   Button,
+  Box,
   Chip,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
+  InputAdornment,
   MenuItem,
   Stack,
   Table,
   TableBody,
   TableCell,
   TableHead,
+  TableContainer,
   TableRow,
   TextField,
+  Typography,
   Card,
   CardContent,
 } from "@mui/material";
 import { api } from "../api";
-import { PageHeader } from "../components/Shared";
+import { Metrics, PageHeader } from "../components/Shared";
 
 export function MasterPage({ kind, rows, processes, reload, notify }) {
   const [dialog, setDialog] = useState(null);
+  const [search, setSearch] = useState("");
   const title = {
     funds: "Fund Master",
     tasks: "Task Master",
@@ -32,6 +42,22 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
     processes: "Process Master",
     "allocation-groups": "Allocation Group Master",
   }[kind];
+  const activeCount = rows.filter((row) => row.active).length;
+  const filteredRows = rows.filter((row) => {
+    const query = search.trim().toLowerCase();
+    return (
+      !query ||
+      [row.name, row.code, row.process_supported, row.fund_type]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(query))
+    );
+  });
+  const columnCount =
+    kind === "funds"
+      ? 6
+      : ["tasks", "allocation-groups"].includes(kind)
+        ? 4
+        : 3;
 
   async function remove(row) {
     if (!window.confirm(`Delete ${row.name}?`)) return;
@@ -59,59 +85,103 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
           </Button>
         }
       />
+      <Metrics
+        items={[
+          ["Total records", rows.length],
+          ["Active records", activeCount],
+          ["Inactive records", rows.length - activeCount],
+        ]}
+      />
       <Card>
         <CardContent>
-          <Table>
-            <TableHead>
-              <TableRow>
-                {kind === "funds" && (
-                  <>
-                    <TableCell>Fund ID</TableCell>
-                    <TableCell>Type</TableCell>
-                    <TableCell>Process</TableCell>
-                  </>
-                )}
-                <TableCell>Name</TableCell>
-                {["tasks", "allocation-groups"].includes(kind) && (
-                  <TableCell>Process</TableCell>
-                )}
-                <TableCell>Status</TableCell>
-                <TableCell>Actions</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
+          <Box className="table-toolbar">
+            <Box>
+              <Typography className="summary-card-eyebrow">
+                MASTER DATA
+              </Typography>
+              <Typography className="summary-card-title">
+                {search
+                  ? `${filteredRows.length} matching records`
+                  : "Directory"}
+              </Typography>
+            </Box>
+            <TextField
+              size="small"
+              placeholder={`Search ${kind.replace("-", " ")}...`}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <SearchRounded fontSize="small" />
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+          </Box>
+          <TableContainer className="page-table-container">
+            <Table className="data-table master-data-table">
+              <TableHead>
+                <TableRow>
                   {kind === "funds" && (
                     <>
-                      <TableCell>{row.code}</TableCell>
-                      <TableCell>{row.fund_type}</TableCell>
-                      <TableCell>{row.process_supported}</TableCell>
+                      <TableCell>Fund ID</TableCell>
+                      <TableCell>Type</TableCell>
+                      <TableCell>Process</TableCell>
                     </>
                   )}
-                  <TableCell>{row.name}</TableCell>
+                  <TableCell>Name</TableCell>
                   {["tasks", "allocation-groups"].includes(kind) && (
-                    <TableCell>{row.process_supported}</TableCell>
+                    <TableCell>Process</TableCell>
                   )}
-                  <TableCell>
-                    <Chip
-                      label={row.active ? "Active" : "Inactive"}
-                      color={row.active ? "success" : "default"}
-                      size="small"
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <IconButton onClick={() => setDialog(row)}>
-                      <EditRounded />
-                    </IconButton>
-                    <IconButton color="error" onClick={() => remove(row)}>
-                      <DeleteRounded />
-                    </IconButton>
-                  </TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Actions</TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHead>
+              <TableBody>
+                {filteredRows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={columnCount} align="center">
+                      No matching records.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  filteredRows.map((row) => (
+                    <TableRow key={row.id}>
+                      {kind === "funds" && (
+                        <>
+                          <TableCell>{row.code}</TableCell>
+                          <TableCell>{row.fund_type}</TableCell>
+                          <TableCell>{row.process_supported}</TableCell>
+                        </>
+                      )}
+                      <TableCell>{row.name}</TableCell>
+                      {["tasks", "allocation-groups"].includes(kind) && (
+                        <TableCell>{row.process_supported}</TableCell>
+                      )}
+                      <TableCell>
+                        <Chip
+                          label={row.active ? "Active" : "Inactive"}
+                          color={row.active ? "success" : "default"}
+                          size="small"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <IconButton onClick={() => setDialog(row)}>
+                          <EditRounded />
+                        </IconButton>
+                        <IconButton color="error" onClick={() => remove(row)}>
+                          <DeleteRounded />
+                        </IconButton>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
         </CardContent>
       </Card>
       {dialog !== null && (
@@ -170,7 +240,12 @@ function MasterDialog({ kind, current, processes, close, done }) {
   }
 
   return (
-    <Dialog open fullWidth maxWidth="sm">
+    <Dialog
+      open
+      fullWidth
+      maxWidth="sm"
+      slotProps={{ paper: { className: "portal-dialog" } }}
+    >
       <DialogTitle>{current ? "Edit" : "Add"} record</DialogTitle>
       <DialogContent>
         <Stack spacing={2} mt={1}>

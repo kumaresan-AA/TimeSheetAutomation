@@ -1,9 +1,17 @@
 import {
+  AccessTimeRounded,
+  AssessmentRounded,
+  CalendarMonthRounded,
+  GroupsRounded,
+  PaidRounded,
+  QueryStatsRounded,
+} from "@mui/icons-material";
+import {
+  Box,
   Card,
   CardContent,
   Chip,
   Grid,
-  Stack,
   Table,
   TableBody,
   TableCell,
@@ -14,34 +22,37 @@ import {
 } from "@mui/material";
 
 export const PageHeader = ({ title, subtitle, action }) => (
-  <Stack
-    direction="row"
-    sx={{ justifyContent: "space-between", alignItems: "center", mb: 3 }}
-  >
+  <Box className="page-header">
     <BoxedTitle title={title} subtitle={subtitle} />
-    {action}
-  </Stack>
+    {action && <Box className="page-header-actions">{action}</Box>}
+  </Box>
 );
 
 function BoxedTitle({ title, subtitle }) {
   return (
-    <div>
-      <Typography variant="h4" fontWeight={900}>
+    <Box className="page-heading">
+      <Typography className="page-eyebrow">TIME & UTILIZATION</Typography>
+      <Typography className="page-title" variant="h4">
         {title}
       </Typography>
-      <Typography color="text.secondary">{subtitle}</Typography>
-    </div>
+      <Typography className="page-subtitle" color="text.secondary">
+        {subtitle}
+      </Typography>
+    </Box>
   );
 }
 
 export const Metrics = ({ items }) => (
-  <Grid container spacing={2} sx={{ mb: 3 }}>
+  <Grid container spacing={2} className="metrics-grid">
     {items.map(([label, value]) => (
       <Grid key={label} size={{ xs: 12, sm: 6, md: 3 }}>
-        <Card className="metric">
-          <CardContent>
-            <Typography color="text.secondary">{label}</Typography>
-            <Typography variant="h4" fontWeight={900}>
+        <Card className="metric-card">
+          <CardContent className="metric-content">
+            <Box className="metric-topline">
+              <Typography className="metric-label">{label}</Typography>
+              <Box className="metric-icon">{metricIcon(label)}</Box>
+            </Box>
+            <Typography className="metric-value" variant="h4">
               {value}
             </Typography>
           </CardContent>
@@ -51,10 +62,28 @@ export const Metrics = ({ items }) => (
   </Grid>
 );
 
+function metricIcon(label) {
+  const name = label.toLowerCase();
+  if (name.includes("utilization") || name.includes("capacity")) {
+    return <AssessmentRounded />;
+  }
+  if (name.includes("day")) return <CalendarMonthRounded />;
+  if (name.includes("employee") || name.includes("access")) {
+    return <GroupsRounded />;
+  }
+  if (name.includes("expected") || name.includes("extra")) {
+    return <QueryStatsRounded />;
+  }
+  if (name.includes("recorded") || name.includes("hour")) {
+    return <AccessTimeRounded />;
+  }
+  return <PaidRounded />;
+}
+
 export function EntriesTable({ rows, actions }) {
   return (
-    <TableContainer>
-      <Table size="small">
+    <TableContainer className="data-table-container">
+      <Table size="small" className="data-table">
         <TableHead>
           <TableRow>
             {[
@@ -77,7 +106,13 @@ export function EntriesTable({ rows, actions }) {
           {rows.length === 0 ? (
             <TableRow>
               <TableCell colSpan={10} align="center">
-                No entries found.
+                <Box className="empty-table-state">
+                  <AccessTimeRounded />
+                  <Typography>No entries found</Typography>
+                  <Typography variant="body2">
+                    Time entries will appear here once they are added.
+                  </Typography>
+                </Box>
               </TableCell>
             </TableRow>
           ) : (
@@ -85,19 +120,42 @@ export function EntriesTable({ rows, actions }) {
               <TableRow key={row.id} hover>
                 <TableCell>{row.work_date}</TableCell>
                 <TableCell>
-                  <b>{Number(row.total_hrs).toFixed(2)}</b>
+                  <Typography className="table-hours">
+                    {Number(row.total_hrs).toFixed(2)}
+                    <span> hrs</span>
+                  </Typography>
                 </TableCell>
                 <TableCell>
-                  <Chip size="small" label={row.work_type} />
+                  <Chip
+                    className="work-type-chip"
+                    size="small"
+                    label={row.work_type}
+                  />
                 </TableCell>
                 <TableCell sx={{ minWidth: 230 }}>
-                  {row.fund || "General"}
+                  <Typography className="table-primary">
+                    {row.fund || "General"}
+                  </Typography>
                 </TableCell>
-                <TableCell>{row.fund_code || "-"}</TableCell>
-                <TableCell>{row.task}</TableCell>
-                <TableCell>{row.client_name}</TableCell>
-                <TableCell>{row.comments}</TableCell>
-                <TableCell>{row.process_supported}</TableCell>
+                <TableCell>
+                  <Typography className="table-secondary">
+                    {row.fund_code || "-"}
+                  </Typography>
+                </TableCell>
+                <TableCell>
+                  <Typography className="table-primary">{row.task}</Typography>
+                </TableCell>
+                <TableCell>{row.client_name || "—"}</TableCell>
+                <TableCell className="table-comments">
+                  {row.comments || "—"}
+                </TableCell>
+                <TableCell>
+                  <Chip
+                    className="process-chip"
+                    size="small"
+                    label={row.process_supported || "—"}
+                  />
+                </TableCell>
                 {actions && <TableCell>{actions(row)}</TableCell>}
               </TableRow>
             ))
@@ -110,12 +168,15 @@ export function EntriesTable({ rows, actions }) {
 
 export function SummaryList({ title, rows }) {
   return (
-    <Card>
-      <CardContent>
-        <Typography variant="h6" fontWeight={900} mb={2}>
-          {title}
-        </Typography>
-        <Table size="small">
+    <Card className="summary-card">
+      <CardContent className="summary-card-content">
+        <Box className="summary-card-heading">
+          <Box>
+            <Typography className="summary-card-eyebrow">BREAKDOWN</Typography>
+            <Typography className="summary-card-title">{title}</Typography>
+          </Box>
+        </Box>
+        <Table size="small" className="data-table compact-table">
           <TableHead>
             <TableRow>
               <TableCell>Name</TableCell>
@@ -125,7 +186,9 @@ export function SummaryList({ title, rows }) {
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={2}>No data</TableCell>
+                <TableCell colSpan={2} align="center">
+                  No data available
+                </TableCell>
               </TableRow>
             ) : (
               rows.map((row) => (
