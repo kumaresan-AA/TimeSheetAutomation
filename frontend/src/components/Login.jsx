@@ -40,23 +40,38 @@ export function Login({ onLogin }) {
   return (
     <Box className="login-page">
       <Box className="login-hero">
-        <AccessTimeRounded className="hero-icon" />
-        <Typography variant="h2" fontWeight={900}>
-          Time, clearly tracked.
-        </Typography>
-        <Typography variant="h6">
-          Fund-level time capture with employee, manager and admin views.
-        </Typography>
-      </Box>
-      <Card className="login-card">
-        <CardContent sx={{ p: 4 }}>
-          <Typography color="secondary" fontWeight={900}>
+        <Box className="login-brand">
+          <Box className="hero-icon-wrap">
+            <AccessTimeRounded className="hero-icon" />
+          </Box>
+          <Typography className="login-brand-name">TIME TRACKER</Typography>
+        </Box>
+        <Box className="login-hero-copy">
+          <Typography className="login-hero-kicker">
             TIME & UTILIZATION
           </Typography>
-          <Typography variant="h4" fontWeight={900} mt={1}>
+          <Typography variant="h2" className="login-hero-title">
+            Time, clearly tracked.
+          </Typography>
+          <Typography variant="h6" className="login-hero-description">
+            Fund-level time capture with employee, manager and admin views.
+          </Typography>
+          <Box className="login-feature-list" aria-label="Platform features">
+            <span>Timesheets</span>
+            <span>Team visibility</span>
+            <span>Utilization insights</span>
+          </Box>
+        </Box>
+      </Box>
+      <Card className="login-card">
+        <CardContent className="login-card-content" sx={{ p: 4 }}>
+          <Typography className="login-card-eyebrow" color="secondary">
+            TIME & UTILIZATION
+          </Typography>
+          <Typography variant="h4" className="login-card-title" mt={1}>
             Welcome back
           </Typography>
-          <Typography color="text.secondary" mb={3}>
+          <Typography className="login-card-description" color="text.secondary">
             Sign in to continue.
           </Typography>
           {error && (
@@ -66,6 +81,7 @@ export function Login({ onLogin }) {
           )}
           <TextField
             fullWidth
+            className="login-field"
             label="Username"
             value={form.username}
             sx={{ mb: 2 }}
@@ -82,6 +98,7 @@ export function Login({ onLogin }) {
           />
           <TextField
             fullWidth
+            className="login-field"
             type="password"
             label="Password"
             value={form.password}
@@ -92,20 +109,33 @@ export function Login({ onLogin }) {
             fullWidth
             size="large"
             variant="contained"
+            className="login-submit"
             disabled={busy}
             onClick={submit}
-            sx={{ mt: 3, py: 1.4 }}
+            sx={{ mt: 2.5, py: 1.4 }}
           >
             {busy ? <CircularProgress size={24} color="inherit" /> : "Sign in"}
           </Button>
-          <Paper variant="outlined" sx={{ p: 2, mt: 3, bgcolor: "#f7fafc" }}>
-            <b>Demo accounts</b>
-            <br />
-            User: manjula / demo123
-            <br />
-            Manager: manager / demo123
-            <br />
-            Admin: admin / demo123
+          <Paper
+            className="login-demo-accounts"
+            variant="outlined"
+            sx={{ p: 2, mt: 3 }}
+          >
+            <Typography className="login-demo-heading">
+              Demo accounts
+            </Typography>
+            <Box className="login-demo-row">
+              <span>User</span>
+              <code>manjula / demo123</code>
+            </Box>
+            <Box className="login-demo-row">
+              <span>Manager</span>
+              <code>manager / demo123</code>
+            </Box>
+            <Box className="login-demo-row">
+              <span>Admin</span>
+              <code>admin / demo123</code>
+            </Box>
           </Paper>
         </CardContent>
       </Card>
