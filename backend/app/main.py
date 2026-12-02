@@ -1,9 +1,16 @@
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import sqlite3
+import base64
+import binascii
+import hashlib
+import hmac
+import os
 from pathlib import Path
+import secrets
 from sqlalchemy import (
     create_engine,
     Column,
@@ -15,11 +22,18 @@ from sqlalchemy import (
     ForeignKey,
     func,
 )
-from sqlalchemy.orm import declarative_base, sessionmaker, Session, relationship
+from sqlalchemy.orm import (
+    declarative_base,
+    sessionmaker,
+    Session,
+    joinedload,
+    relationship,
+)
 from datetime import date, timedelta
 from io import BytesIO
 from collections import defaultdict
 import re
+import time
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -29,7 +43,8 @@ from openpyxl.utils import get_column_letter
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DATABASE_FILE = BACKEND_DIR / "timesheet_poc.db"
 DB = f"sqlite:///{DATABASE_FILE.as_posix()}"
-DAILY_CAPACITY_HOURS = 7
+DAILY_CAPACITY_HOURS = 8
+HALF_DAY_CAPACITY_HOURS = DAILY_CAPACITY_HOURS / 2
 engine = create_engine(DB, connect_args={"check_same_thread": False})
 Local = sessionmaker(bind=engine)
 Base = declarative_base()
@@ -38,6 +53,9 @@ Base = declarative_base()
 def migrate_existing_database():
     connection = sqlite3.connect(DATABASE_FILE)
     try:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY)"
+        )
         tables = {
             row[0]
             for row in connection.execute(
@@ -73,8 +91,36 @@ def migrate_existing_database():
         )
         if "daily_capacity" not in user_columns and "users" in tables:
             connection.execute(
-                "ALTER TABLE users ADD COLUMN daily_capacity FLOAT NOT NULL DEFAULT 7.0"
+                "ALTER TABLE users ADD COLUMN daily_capacity FLOAT NOT NULL DEFAULT 8.0"
             )
+        if "manager_id" not in user_columns and "users" in tables:
+            connection.execute(
+                "ALTER TABLE users ADD COLUMN manager_id INTEGER REFERENCES users(id)"
+            )
+        if "users" in tables:
+            migration_name = "eight-hour-workday"
+            migration_applied = connection.execute(
+                "SELECT 1 FROM app_migrations WHERE name = ?",
+                (migration_name,),
+            ).fetchone()
+            if migration_applied is None:
+                connection.execute(
+                    "UPDATE users SET daily_capacity = ? WHERE daily_capacity = 7.0",
+                    (DAILY_CAPACITY_HOURS,),
+                )
+                if "leaves" in tables:
+                    connection.execute(
+                        "UPDATE leaves SET hours = ? WHERE hours = 7.0",
+                        (DAILY_CAPACITY_HOURS,),
+                    )
+                    connection.execute(
+                        "UPDATE leaves SET hours = ? WHERE hours = 3.5",
+                        (HALF_DAY_CAPACITY_HOURS,),
+                    )
+                connection.execute(
+                    "INSERT INTO app_migrations (name) VALUES (?)",
+                    (migration_name,),
+                )
         if "allocation_group_id" not in entry_columns:
             if "entries" in tables:
                 connection.execute(
@@ -106,6 +152,8 @@ class User(Base):
         default=DAILY_CAPACITY_HOURS,
     )
     active = Column(Boolean, default=True)
+    manager_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    manager = relationship("User", remote_side=[id], foreign_keys=[manager_id])
 
 
 class Fund(Base):
@@ -307,6 +355,78 @@ def db():
 
 get_db = db
 
+ACCESS_TOKEN_TTL_SECONDS = 12 * 60 * 60
+_configured_auth_secret = os.getenv("TIMESHEET_AUTH_SECRET")
+_auth_secret = (
+    _configured_auth_secret.encode("utf-8")
+    if _configured_auth_secret
+    else secrets.token_bytes(32)
+)
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def _b64url_encode(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(value + padding)
+
+
+def create_access_token(user_id: int) -> str:
+    expires_at = int(time.time()) + ACCESS_TOKEN_TTL_SECONDS
+    payload = _b64url_encode(f"{user_id}:{expires_at}".encode("ascii"))
+    signature = hmac.new(
+        _auth_secret,
+        payload.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"{payload}.{_b64url_encode(signature)}"
+
+
+def access_token_user_id(token: str) -> int | None:
+    try:
+        payload_part, signature_part = token.split(".", 1)
+        signature = _b64url_decode(signature_part)
+        expected_signature = hmac.new(
+            _auth_secret,
+            payload_part.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        if not hmac.compare_digest(signature, expected_signature):
+            return None
+        user_id_text, expires_text = _b64url_decode(payload_part).decode(
+            "ascii"
+        ).split(":", 1)
+        user_id = int(user_id_text)
+        expires_at = int(expires_text)
+    except (ValueError, UnicodeError, binascii.Error):
+        return None
+
+    if user_id < 1 or expires_at <= int(time.time()):
+        return None
+    return user_id
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    s: Session = Depends(db),
+) -> User:
+    unauthorized = HTTPException(
+        status_code=401,
+        detail="Authentication required.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise unauthorized
+
+    user_id = access_token_user_id(credentials.credentials)
+    user = s.get(User, user_id) if user_id is not None else None
+    if user is None or not user.active:
+        raise unauthorized
+    return user
+
 
 class Login(BaseModel):
     username: str
@@ -325,6 +445,7 @@ class UserCreate(BaseModel):
         le=DAILY_CAPACITY_HOURS,
     )
     active: bool = True
+    manager_id: int | None = None
 
 
 class UserUpdate(BaseModel):
@@ -335,6 +456,7 @@ class UserUpdate(BaseModel):
     daily_capacity: float = Field(gt=0, le=DAILY_CAPACITY_HOURS)
     active: bool
     password: str | None = None
+    manager_id: int | None = None
 
 
 class FundIn(BaseModel):
@@ -631,6 +753,29 @@ def seed():
 
         session.commit()
 
+        demo_user = (
+            session.query(User)
+            .filter(User.username == "manjula")
+            .first()
+        )
+        demo_manager = (
+            session.query(User)
+            .filter(
+                User.username == "manager",
+                User.role == "MANAGER",
+                User.active.is_(True),
+            )
+            .first()
+        )
+        if (
+            demo_user is not None
+            and demo_user.role == "USER"
+            and demo_user.manager_id is None
+            and demo_manager is not None
+        ):
+            demo_user.manager_id = demo_manager.id
+            session.commit()
+
         # -------------------------------------------------
         # Real funds only
         # -------------------------------------------------
@@ -740,6 +885,7 @@ def ud(x):
         "process": x.process,
         "daily_capacity": x.daily_capacity,
         "active": x.active,
+        "manager_id": x.manager_id,
     }
 
 
@@ -762,6 +908,71 @@ def ed(x):
     }
 
 
+def visible_employees(
+    session: Session,
+    current_user: User,
+    active_only: bool = True,
+) -> list[User]:
+    query = session.query(User).filter(User.role == "USER")
+    if current_user.role == "USER":
+        query = query.filter(User.id == current_user.id)
+    elif current_user.role == "MANAGER":
+        query = query.filter(
+            User.manager_id == current_user.id,
+            User.active.is_(True),
+        )
+    elif current_user.role == "ADMIN":
+        if active_only:
+            query = query.filter(User.active.is_(True))
+    else:
+        raise HTTPException(403, "This account cannot view employee records.")
+    return query.order_by(User.name).all()
+
+
+def require_employee_access(
+    employee_id: int,
+    session: Session,
+    current_user: User,
+    active_only: bool = False,
+) -> None:
+    allowed_ids = {
+        employee.id
+        for employee in visible_employees(
+            session,
+            current_user,
+            active_only=active_only,
+        )
+    }
+    if employee_id not in allowed_ids:
+        raise HTTPException(403, "You cannot access this employee's records.")
+
+
+def validate_manager_assignment(
+    manager_id: int | None,
+    role: str,
+    session: Session,
+    user_id: int | None = None,
+) -> None:
+    if manager_id is None:
+        return
+    if role != "USER":
+        raise HTTPException(400, "Only USER accounts can be assigned a manager.")
+    if manager_id == user_id:
+        raise HTTPException(400, "A user cannot be assigned as their own manager.")
+    manager = session.query(User).filter(
+        User.id == manager_id,
+        User.role == "MANAGER",
+        User.active.is_(True),
+    ).first()
+    if manager is None:
+        raise HTTPException(400, "Select an active MANAGER account.")
+
+
+def require_admin_role(current_user: User) -> None:
+    if current_user.role != "ADMIN":
+        raise HTTPException(403, "Administrator access is required.")
+
+
 @app.post("/api/login")
 def login(v: Login, s: Session = Depends(db)):
     u = (
@@ -771,12 +982,29 @@ def login(v: Login, s: Session = Depends(db)):
     )
     if not u:
         raise HTTPException(401, "Invalid username or password")
-    return ud(u)
+    return {
+        "access_token": create_access_token(u.id),
+        "token_type": "bearer",
+        "user": ud(u),
+    }
 
 
 @app.get("/api/users")
-def users(s: Session = Depends(db)):
-    return [ud(x) for x in s.query(User).all()]
+def users(
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role == "ADMIN":
+        query = s.query(User)
+    elif current_user.role == "MANAGER":
+        query = s.query(User).filter(
+            User.role == "USER",
+            User.manager_id == current_user.id,
+            User.active.is_(True),
+        )
+    else:
+        query = s.query(User).filter(User.id == current_user.id)
+    return [ud(user) for user in query.order_by(User.name).all()]
 
 
 def validate_user_process(process: str, role: str, session: Session):
@@ -795,7 +1023,12 @@ def validate_user_process(process: str, role: str, session: Session):
 
 
 @app.post("/api/users", status_code=201)
-def create_user(payload: UserCreate, s: Session = Depends(db)):
+def create_user(
+    payload: UserCreate,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
     username = payload.username.strip()
     name = payload.name.strip()
     process = payload.process.strip()
@@ -807,6 +1040,7 @@ def create_user(payload: UserCreate, s: Session = Depends(db)):
     if s.query(User).filter(User.username == username).first():
         raise HTTPException(409, "That username already exists.")
     validate_user_process(process, role, s)
+    validate_manager_assignment(payload.manager_id, role, s)
 
     user = User(
         username=username,
@@ -816,6 +1050,7 @@ def create_user(payload: UserCreate, s: Session = Depends(db)):
         process=process,
         daily_capacity=payload.daily_capacity,
         active=payload.active,
+        manager_id=payload.manager_id,
     )
     s.add(user)
     s.commit()
@@ -828,7 +1063,9 @@ def update_user(
     user_id: int,
     payload: UserUpdate,
     s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
 ):
+    require_admin_role(current_user)
     user = s.get(User, user_id)
     if user is None:
         raise HTTPException(404, "User not found.")
@@ -851,6 +1088,26 @@ def update_user(
     if payload.password == "":
         raise HTTPException(400, "Password cannot be empty.")
     validate_user_process(process, role, s)
+    if user.role == "MANAGER" and (role != "MANAGER" or not payload.active):
+        has_reports = (
+            s.query(User.id)
+            .filter(User.manager_id == user_id)
+            .first()
+        )
+        if has_reports:
+            raise HTTPException(
+                400,
+                "Reassign this manager's users before changing or deactivating the manager.",
+            )
+    manager_id_was_provided = "manager_id" in payload.model_fields_set
+    if manager_id_was_provided:
+        manager_id = payload.manager_id
+    elif role == "USER":
+        manager_id = user.manager_id
+    else:
+        manager_id = None
+    if manager_id_was_provided:
+        validate_manager_assignment(manager_id, role, s, user_id=user_id)
 
     user.username = username
     user.name = name
@@ -858,6 +1115,7 @@ def update_user(
     user.process = process
     user.daily_capacity = payload.daily_capacity
     user.active = payload.active
+    user.manager_id = manager_id
     if payload.password is not None:
         user.password = payload.password
     s.commit()
@@ -866,16 +1124,22 @@ def update_user(
 
 
 @app.delete("/api/users/{user_id}")
-def delete_user(user_id: int, s: Session = Depends(db)):
+def delete_user(
+    user_id: int,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
     user = s.get(User, user_id)
     if user is None:
         raise HTTPException(404, "User not found.")
     has_entries = s.query(Entry.id).filter(Entry.user_id == user_id).first()
     has_leave = s.query(Leave.id).filter(Leave.user_id == user_id).first()
-    if has_entries or has_leave:
+    has_reports = s.query(User.id).filter(User.manager_id == user_id).first()
+    if has_entries or has_leave or has_reports:
         raise HTTPException(
             400,
-            "This user has timesheet or leave records. Deactivate the user instead.",
+            "This user has timesheet, leave, or assigned-user records. Reassign or deactivate the user instead.",
         )
     s.delete(user)
     s.commit()
@@ -909,11 +1173,30 @@ def get_tasks(
 def get_entries(
     user_id: int | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    query = db.query(Entry)
+    allowed_employee_ids = {
+        employee.id
+        for employee in visible_employees(
+            db,
+            current_user,
+            active_only=False,
+        )
+    }
+    if user_id is not None and user_id not in allowed_employee_ids:
+        raise HTTPException(403, "You cannot access this employee's records.")
 
-    if user_id:
+    query = db.query(Entry).options(
+        joinedload(Entry.user),
+        joinedload(Entry.fund),
+        joinedload(Entry.allocation_group),
+        joinedload(Entry.task),
+        joinedload(Entry.client),
+    )
+    if user_id is not None:
         query = query.filter(Entry.user_id == user_id)
+    else:
+        query = query.filter(Entry.user_id.in_(allowed_employee_ids))
 
     entries = query.order_by(
         Entry.work_date.desc(),
@@ -1058,7 +1341,11 @@ def validate_work_hours_against_leave(
 def create_entry(
     payload: EntryIn,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    if current_user.role == "MANAGER":
+        raise HTTPException(403, "Managers have read-only timesheet access.")
+    require_employee_access(payload.user_id, db, current_user)
     validate_entry_master_data(
         payload,
         db,
@@ -1083,9 +1370,13 @@ def create_entry(
 def create_entries_bulk(
     payload: BulkEntryIn,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    if current_user.role == "MANAGER":
+        raise HTTPException(403, "Managers have read-only timesheet access.")
     additional_hours_by_day = defaultdict(float)
     for payload_entry in payload.entries:
+        require_employee_access(payload_entry.user_id, db, current_user)
         validate_entry_master_data(payload_entry, db)
         key = (payload_entry.user_id, payload_entry.work_date)
         validate_work_hours_against_leave(
@@ -1112,6 +1403,7 @@ def update_entry(
     entry_id: int,
     payload: EntryIn,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     entry = db.get(Entry, entry_id)
 
@@ -1121,6 +1413,10 @@ def update_entry(
             detail="Timesheet entry not found.",
         )
 
+    if current_user.role == "MANAGER":
+        raise HTTPException(403, "Managers have read-only timesheet access.")
+    require_employee_access(entry.user_id, db, current_user)
+    require_employee_access(payload.user_id, db, current_user)
     validate_entry_master_data(
         payload,
         db,
@@ -1146,6 +1442,7 @@ def update_entry(
 def delete_entry(
     entry_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     entry = db.get(Entry, entry_id)
     if entry is None:
@@ -1153,13 +1450,19 @@ def delete_entry(
             status_code=404,
             detail="Timesheet entry not found.",
         )
+    if current_user.role == "MANAGER":
+        raise HTTPException(403, "Managers have read-only timesheet access.")
+    require_employee_access(entry.user_id, db, current_user)
     db.delete(entry)
     db.commit()
     return {"ok": True}
 
 
 @app.get("/api/summary")
-def summary(s: Session = Depends(db)):
+def summary(
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
     start_date, end_date = resolve_report_range(None, None)
     return [
         {
@@ -1170,7 +1473,12 @@ def summary(s: Session = Depends(db)):
             "capacity": row["available_capacity"],
             "utilization": row["utilization"],
         }
-        for row in get_period_report_rows(s, start_date, end_date)
+        for row in get_period_report_rows(
+            s,
+            start_date,
+            end_date,
+            employee_ids=report_employee_ids(s, current_user),
+        )
     ]
 
 
@@ -1260,7 +1568,13 @@ def update_master_record(record, kind: str, payload: MasterIn):
 
 
 @app.post("/api/admin/{kind}")
-def master_add(kind: str, payload: MasterIn, s: Session = Depends(db)):
+def master_add(
+    kind: str,
+    payload: MasterIn,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
     payload.name = payload.name.strip()
     payload.code = payload.code.strip()
     master_model(kind)
@@ -1280,7 +1594,14 @@ def master_add(kind: str, payload: MasterIn, s: Session = Depends(db)):
 
 
 @app.put("/api/admin/{kind}/{i}")
-def master_edit(kind: str, i: int, payload: MasterIn, s: Session = Depends(db)):
+def master_edit(
+    kind: str,
+    i: int,
+    payload: MasterIn,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
     payload.name = payload.name.strip()
     payload.code = payload.code.strip()
     model = master_model(kind)
@@ -1302,7 +1623,13 @@ def master_edit(kind: str, i: int, payload: MasterIn, s: Session = Depends(db)):
 
 
 @app.delete("/api/admin/{kind}/{i}")
-def master_delete(kind: str, i: int, s: Session = Depends(db)):
+def master_delete(
+    kind: str,
+    i: int,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
     model = master_model(kind)
     record = s.get(model, i)
     if record is None:
@@ -1408,9 +1735,15 @@ def weekly_timesheet_report(
     start_date: date | None = None,
     end_date: date | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     start_date, end_date = resolve_report_range(start_date, end_date)
-    report_rows = get_period_report_rows(db, start_date, end_date)
+    report_rows = get_period_report_rows(
+        db,
+        start_date,
+        end_date,
+        employee_ids=report_employee_ids(db, current_user),
+    )
     results = []
 
     for row in report_rows:
@@ -1474,10 +1807,23 @@ def get_leaves(
     start_date: date | None = None,
     end_date: date | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    query = db.query(Leave).join(User)
+    allowed_employee_ids = {
+        employee.id
+        for employee in visible_employees(
+            db,
+            current_user,
+            active_only=False,
+        )
+    }
+    if user_id is not None and user_id not in allowed_employee_ids:
+        raise HTTPException(403, "You cannot access this employee's records.")
+    query = db.query(Leave).join(User).options(joinedload(Leave.user))
     if user_id is not None:
         query = query.filter(Leave.user_id == user_id)
+    else:
+        query = query.filter(Leave.user_id.in_(allowed_employee_ids))
     if start_date is not None:
         query = query.filter(Leave.leave_date >= start_date)
     if end_date is not None:
@@ -1486,11 +1832,209 @@ def get_leaves(
     return [leave_to_dict(leave) for leave in leaves]
 
 
+@app.get("/api/calendar")
+def get_calendar(
+    start_date: date,
+    end_date: date,
+    employee_id: int | None = None,
+    fund_id: int | None = None,
+    process: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if start_date > end_date:
+        raise HTTPException(400, "start_date must be on or before end_date.")
+    if (end_date - start_date).days + 1 > 93:
+        raise HTTPException(400, "Calendar ranges cannot exceed 93 days.")
+
+    employees = visible_employees(db, current_user, active_only=True)
+    employee_ids = {employee.id for employee in employees}
+    if employee_id is not None:
+        if employee_id not in employee_ids:
+            raise HTTPException(403, "You cannot access this employee's calendar.")
+        event_employee_ids = [employee_id]
+    else:
+        event_employee_ids = sorted(employee_ids)
+
+    funds = (
+        db.query(Fund)
+        .join(Entry, Entry.fund_id == Fund.id)
+        .filter(Entry.user_id.in_(employee_ids))
+        .distinct()
+        .order_by(Fund.code)
+        .all()
+    )
+    processes = [
+        row[0]
+        for row in (
+            db.query(Entry.process_supported)
+            .filter(Entry.user_id.in_(employee_ids))
+            .distinct()
+            .order_by(Entry.process_supported)
+            .all()
+        )
+    ]
+
+    entry_query = (
+        db.query(Entry)
+        .options(
+            joinedload(Entry.user),
+            joinedload(Entry.fund),
+            joinedload(Entry.allocation_group),
+            joinedload(Entry.task),
+            joinedload(Entry.client),
+        )
+        .filter(
+            Entry.user_id.in_(event_employee_ids),
+            Entry.work_date >= start_date,
+            Entry.work_date <= end_date,
+        )
+    )
+    if fund_id is not None:
+        entry_query = entry_query.filter(Entry.fund_id == fund_id)
+    if process:
+        entry_query = entry_query.filter(Entry.process_supported == process)
+    entries = entry_query.order_by(Entry.work_date, Entry.user_id, Entry.id).all()
+
+    leave_query = (
+        db.query(Leave)
+        .options(joinedload(Leave.user))
+        .filter(
+            Leave.user_id.in_(event_employee_ids),
+            Leave.leave_date >= start_date,
+            Leave.leave_date <= end_date,
+        )
+    )
+    leaves = leave_query.order_by(Leave.leave_date, Leave.user_id, Leave.id).all()
+
+    events = []
+    daily_totals = {}
+    for entry in entries:
+        employee_name = entry.user.name
+        work_date = str(entry.work_date)
+        fund_code = entry.fund.code if entry.fund else None
+        allocation_group_name = (
+            entry.allocation_group.name if entry.allocation_group else None
+        )
+        events.append(
+            {
+                "event_id": f"work-{entry.id}",
+                "event_type": "WORK",
+                "date": work_date,
+                "user_id": entry.user_id,
+                "employee_name": employee_name,
+                "hours": float(entry.total_hrs),
+                "recorded_hours": float(entry.total_hrs),
+                "work_type": entry.work_type,
+                "fund_id": entry.fund_id,
+                "fund_code": fund_code,
+                "fund_name": entry.fund.name if entry.fund else None,
+                "allocation_group_id": entry.allocation_group_id,
+                "allocation_group_name": allocation_group_name,
+                "task_id": entry.task_id,
+                "task_name": entry.task.name if entry.task else "",
+                "client_name": entry.client.name if entry.client else "",
+                "process_supported": entry.process_supported,
+                "comments": entry.comments or "",
+            }
+        )
+        key = (work_date, entry.user_id)
+        total = daily_totals.setdefault(
+            key,
+            {
+                "date": work_date,
+                "user_id": entry.user_id,
+                "employee_name": employee_name,
+                "recorded_hours": 0.0,
+                "leave_hours": 0.0,
+            },
+        )
+        total["recorded_hours"] += float(entry.total_hrs)
+
+    for leave in leaves:
+        employee = leave.user
+        is_full_day = float(leave.hours) >= DAILY_CAPACITY_HOURS
+        daily_capacity = min(
+            float(employee.daily_capacity or DAILY_CAPACITY_HOURS),
+            DAILY_CAPACITY_HOURS,
+        )
+        leave_hours = daily_capacity if is_full_day else daily_capacity / 2
+        leave_date = str(leave.leave_date)
+        leave_type = "FULL_DAY" if is_full_day else "HALF_DAY"
+        events.append(
+            {
+                "event_id": f"leave-{leave.id}",
+                "event_type": "LEAVE",
+                "date": leave_date,
+                "user_id": leave.user_id,
+                "employee_name": employee.name,
+                "leave_type": leave_type,
+                "leave_label": "Full-day leave" if is_full_day else "Half-day leave",
+                "hours": leave_hours,
+                "leave_hours": leave_hours,
+                "leave_notes": "",
+            }
+        )
+        key = (leave_date, leave.user_id)
+        total = daily_totals.setdefault(
+            key,
+            {
+                "date": leave_date,
+                "user_id": leave.user_id,
+                "employee_name": employee.name,
+                "recorded_hours": 0.0,
+                "leave_hours": 0.0,
+            },
+        )
+        total["leave_hours"] += leave_hours
+
+    events.sort(
+        key=lambda event: (
+            event["date"],
+            event["employee_name"].casefold(),
+            event["event_type"],
+        )
+    )
+    daily_total_rows = sorted(
+        (
+            {
+                **row,
+                "recorded_hours": round(row["recorded_hours"], 2),
+                "leave_hours": round(row["leave_hours"], 2),
+            }
+            for row in daily_totals.values()
+        ),
+        key=lambda row: (row["date"], row["employee_name"].casefold()),
+    )
+    scope = {
+        "USER": "MY",
+        "MANAGER": "TEAM",
+        "ADMIN": "ORGANIZATION",
+    }.get(current_user.role)
+    if scope is None:
+        raise HTTPException(403, "This account cannot view calendar data.")
+
+    return {
+        "scope": scope,
+        "employees": [
+            {"id": employee.id, "name": employee.name} for employee in employees
+        ],
+        "funds": [
+            {"id": fund.id, "code": fund.code, "name": fund.name} for fund in funds
+        ],
+        "processes": processes,
+        "events": events,
+        "daily_totals": daily_total_rows,
+    }
+
+
 @app.post("/api/leaves")
 def create_leave(
     payload: LeaveIn,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    require_employee_access(payload.user_id, db, current_user)
     user = (
         db.query(User)
         .filter(
@@ -1507,7 +2051,10 @@ def create_leave(
             status_code=400,
             detail="Leave can only be recorded on a weekday.",
         )
-    if float(payload.hours) not in {3.5, 7.0}:
+    if float(payload.hours) not in {
+        HALF_DAY_CAPACITY_HOURS,
+        DAILY_CAPACITY_HOURS,
+    }:
         raise HTTPException(
             status_code=400,
             detail="Leave duration must be Full Day or Half Day.",
@@ -1525,7 +2072,10 @@ def create_leave(
     if existing_leave_hours + float(payload.hours) > DAILY_CAPACITY_HOURS:
         raise HTTPException(
             status_code=400,
-            detail="Total leave for one date cannot exceed 7 hours.",
+            detail=(
+                "Total leave for one date cannot exceed "
+                f"{DAILY_CAPACITY_HOURS} hours."
+            ),
         )
 
     existing_work_hours = float(
@@ -1569,10 +2119,12 @@ def create_leave(
 def delete_leave(
     leave_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     leave = db.get(Leave, leave_id)
     if leave is None:
         raise HTTPException(status_code=404, detail="Leave not found.")
+    require_employee_access(leave.user_id, db, current_user)
     db.delete(leave)
     db.commit()
     return {"ok": True}
@@ -1652,10 +2204,14 @@ def calculate_period_metrics(
         "daily_capacity": daily_capacity,
         "scheduled_capacity": round(scheduled_capacity, 2),
         "full_day_leaves": sum(
-            1 for leave in leaves if float(leave.hours) == 7.0
+            1
+            for leave in leaves
+            if float(leave.hours) == DAILY_CAPACITY_HOURS
         ),
         "half_day_leaves": sum(
-            1 for leave in leaves if float(leave.hours) == 3.5
+            1
+            for leave in leaves
+            if float(leave.hours) == HALF_DAY_CAPACITY_HOURS
         ),
         "leave_hours": round(leave_hours, 2),
         "available_capacity": round(available_capacity, 2),
@@ -1671,12 +2227,33 @@ def calculate_period_metrics(
     }
 
 
+def report_employee_ids(
+    session: Session,
+    current_user: User,
+    employee_id: int | None = None,
+) -> list[int]:
+    allowed_ids = {
+        employee.id
+        for employee in visible_employees(
+            session,
+            current_user,
+            active_only=True,
+        )
+    }
+    if employee_id is not None:
+        if employee_id not in allowed_ids:
+            raise HTTPException(403, "You cannot access this employee's records.")
+        return [employee_id]
+    return sorted(allowed_ids)
+
+
 def get_period_report_rows(
     session: Session,
     start_date: date,
     end_date: date,
     employee_id: int | None = None,
     process: str | None = None,
+    employee_ids: list[int] | None = None,
 ):
     employee_query = session.query(User).filter(
         User.role == "USER",
@@ -1684,6 +2261,8 @@ def get_period_report_rows(
     )
     if employee_id is not None:
         employee_query = employee_query.filter(User.id == employee_id)
+    if employee_ids is not None:
+        employee_query = employee_query.filter(User.id.in_(employee_ids))
     if process:
         employee_query = employee_query.filter(User.process == process)
     employees = employee_query.order_by(User.name).all()
@@ -1747,8 +2326,10 @@ def weekly_utilization_report(
     employee_id: int | None = None,
     process: str | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     start_date, end_date = resolve_report_range(start_date, end_date)
+    permitted_employee_ids = report_employee_ids(db, current_user, employee_id)
     return [
         {
             "employee_id": row["employee"].id,
@@ -1772,8 +2353,8 @@ def weekly_utilization_report(
             db,
             start_date,
             end_date,
-            employee_id=employee_id,
             process=process,
+            employee_ids=permitted_employee_ids,
         )
     ]
 
@@ -1886,6 +2467,7 @@ def build_full_utilization_workbook(
     end_date: date,
     employee_id: int | None = None,
     process: str | None = None,
+    employee_ids: list[int] | None = None,
 ):
     start_date, end_date = resolve_report_range(start_date, end_date)
     report_rows = get_period_report_rows(
@@ -1894,6 +2476,7 @@ def build_full_utilization_workbook(
         end_date,
         employee_id=employee_id,
         process=process,
+        employee_ids=employee_ids,
     )
     if not report_rows:
         raise HTTPException(status_code=404, detail="No active employees found for export.")
@@ -2120,7 +2703,7 @@ def build_full_utilization_workbook(
     for leave in leaves:
         leave_week_start = leave.leave_date - timedelta(days=leave.leave_date.weekday())
         leave_week_end = leave_week_start + timedelta(days=4)
-        vals=[leave.user.name,leave.leave_date,"Full Day" if float(leave.hours)==7 else "Half Day",float(leave.hours),leave_week_start,leave_week_end]
+        vals=[leave.user.name,leave.leave_date,"Full Day" if float(leave.hours)==DAILY_CAPACITY_HOURS else "Half Day",float(leave.hours),leave_week_start,leave_week_end]
         for col,value in enumerate(vals,1):ws.cell(row,col,value)
         ws.cell(row,2).number_format=ws.cell(row,5).number_format=ws.cell(row,6).number_format="dd-mmm-yyyy";ws.cell(row,4).number_format="0.00";row+=1
     add_table(ws,4,row-1,len(leave_headers),"LeaveDetails");ws.freeze_panes="A5";autosize(ws)
@@ -2132,7 +2715,7 @@ def build_full_utilization_workbook(
     style_header(ws,4,1,2)
     descriptions=[
         ("Scheduled Capacity","Weekdays in the selected period multiplied by the employee's daily capacity."),
-        ("Leave Hours","Full Day = 7 hours; Half Day = 3.5 hours. Leave does not count as recorded work."),
+        ("Leave Hours",f"Full Day = {DAILY_CAPACITY_HOURS} hours; Half Day = {HALF_DAY_CAPACITY_HOURS:g} hours. Leave does not count as recorded work."),
         ("Available Capacity","Scheduled Capacity minus Leave Hours."),
         ("Recorded Hours","Sum of detailed working-hour entries."),
         ("Missing / Extra Hours","Recorded Hours minus Available Capacity."),
@@ -2140,8 +2723,8 @@ def build_full_utilization_workbook(
         ("Fund","A real fund maintained by Admin and identified by a unique Fund Code."),
         ("Allocation Group","A shared allocation category such as Allocate to All Funds."),
         ("General Activity","Work not assigned to a specific fund or allocation group."),
-        ("Full-Day Leave","Reduces available capacity by 7 hours; no work hours should be entered."),
-        ("Half-Day Leave","Reduces available capacity by 3.5 hours; only actual remaining work is entered."),
+        ("Full-Day Leave",f"Reduces available capacity by {DAILY_CAPACITY_HOURS} hours; no work hours should be entered."),
+        ("Half-Day Leave",f"Reduces available capacity by {HALF_DAY_CAPACITY_HOURS:g} hours; only actual remaining work is entered."),
     ]
     for row,(term,definition) in enumerate(descriptions,5):ws.cell(row,1,term);ws.cell(row,2,definition)
     add_table(ws,4,4+len(descriptions),2,"DescriptionsTable");ws.column_dimensions["A"].width=28;ws.column_dimensions["B"].width=95
@@ -2195,13 +2778,15 @@ def export_full_utilization_workbook(
     employee_id: int | None = None,
     process: str | None = None,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    permitted_employee_ids = report_employee_ids(db, current_user, employee_id)
     output = build_full_utilization_workbook(
         db=db,
         start_date=start_date,
         end_date=end_date,
-        employee_id=employee_id,
         process=process,
+        employee_ids=permitted_employee_ids,
     )
     filename = f"Weekly Utilization Tracker_{end_date.strftime('%b-%d-%Y')}.xlsx"
     return StreamingResponse(

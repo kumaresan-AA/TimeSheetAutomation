@@ -5,6 +5,28 @@
 - Manager: `manager` / `demo123`
 - Admin: `admin` / `demo123`
 
+## Authentication and authorization
+Successful login returns a 12-hour signed Bearer token. The frontend keeps the
+token and current user in the browser's session storage; expired or invalid
+tokens return the user to the login screen. Calendar, timesheet, leave, report,
+user-management, and master-write access is checked against the authenticated
+database user. A manager can access only active USER accounts assigned to that
+manager.
+
+For a persistent or multi-worker deployment, configure
+`TIMESHEET_AUTH_SECRET` to the same strong random secret for every backend
+worker. If unset, the backend generates a process-local secret, so restarting
+the backend invalidates existing tokens. For example, in PowerShell, set the
+environment variable before starting Uvicorn:
+
+```powershell
+$env:TIMESHEET_AUTH_SECRET = (python -c "import secrets; print(secrets.token_urlsafe(48))")
+```
+
+Passwords remain stored in the existing plaintext demo format to preserve the
+current demo logins. Replacing this with salted password hashing is a security
+follow-up required before production use.
+
 ## Backend
 ```bash
 cd backend
@@ -26,6 +48,6 @@ The user entry form mirrors Timesheet_Manjula.xlsx: Date, Total Hrs, Type, Fund 
 
 Users can bulk import `.xlsx` or `.xls` workbooks from My Timesheet. The importer finds the worksheet with the timesheet headers, skips blank and daily-total rows, previews entries, and validates them against active master data before importing. The Download Template button provides a workbook with the same columns.
 
-Users can record full-day or half-day leave by date from My Leave; managers and admins can record it for any active user. Weekly Utilization supports inclusive start/end dates plus employee and process filters. Export downloads the formatted multi-sheet Excel workbook for those filters; employees can also export their selected week from My Timesheet. Available capacity uses each employee's configured daily capacity (up to seven hours) less recorded leave hours.
+Users can record full-day or half-day leave by date from My Leave; managers and admins can record it for any active user. Weekly Utilization supports inclusive start/end dates plus employee and process filters. Export downloads the formatted multi-sheet Excel workbook for those filters; employees can also export their selected week from My Timesheet. Available capacity uses each employee's configured daily capacity (up to eight hours) less recorded leave hours.
 
-Admins can add and edit users from Admin > Users, assign a username, initial password, role, active process, and daily capacity, and deactivate users. A user with timesheet or leave history cannot be deleted. Startup applies additive SQLite schema migrations in place; it does not reset the database.
+Admins can add and edit users from Admin > Users, assign a username, initial password, role, active process, daily capacity, and an active manager for USER accounts, and deactivate users. A user with timesheet, leave, or assigned-user history cannot be deleted. Startup applies additive SQLite schema migrations in place; it does not reset the database.

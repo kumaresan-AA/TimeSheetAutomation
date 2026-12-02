@@ -12,6 +12,7 @@ import {
   TextField,
 } from "@mui/material";
 import { api } from "../api";
+import { CalendarPicker, formatLocalDate } from "./CalendarPicker";
 
 export function EntryDialog({
   current,
@@ -32,7 +33,7 @@ export function EntryDialog({
       ? { ...current }
       : {
           user_id: user.id,
-          work_date: new Date().toISOString().slice(0, 10),
+          work_date: formatLocalDate(new Date()),
           total_hrs: 1,
           work_type: "GENERAL",
           fund_id: null,
@@ -59,9 +60,8 @@ export function EntryDialog({
   const selectedClient =
     activeClients.find((item) => item.id === Number(form.client_id)) || null;
   const selectedProcess =
-    activeProcesses.find(
-      (item) => item.name === form.process_supported,
-    ) || null;
+    activeProcesses.find((item) => item.name === form.process_supported) ||
+    null;
 
   async function save() {
     setError("");
@@ -108,13 +108,9 @@ export function EntryDialog({
         )}
         <Grid container spacing={2} sx={{ mt: 0.2 }}>
           <Grid size={{ xs: 12, md: 4 }}>
-            <TextField
-              fullWidth
-              type="date"
-              label="Date"
-              slotProps={{ inputLabel: { shrink: true } }}
+            <CalendarPicker
               value={form.work_date}
-              onChange={(e) => setForm({ ...form, work_date: e.target.value })}
+              onChange={(work_date) => setForm({ ...form, work_date })}
             />
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
@@ -126,7 +122,7 @@ export function EntryDialog({
               slotProps={{
                 htmlInput: {
                   min: 0.01,
-                  max: Number(user.daily_capacity) || 7,
+                  max: Number(user.daily_capacity) || 8,
                   step: 0.25,
                 },
               }}
@@ -254,11 +250,7 @@ export function EntryDialog({
                 })
               }
               renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Process Supported"
-                  required
-                />
+                <TextField {...params} label="Process Supported" required />
               )}
             />
           </Grid>

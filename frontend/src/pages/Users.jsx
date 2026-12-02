@@ -1,9 +1,5 @@
 import { useState } from "react";
-import {
-  AddRounded,
-  DeleteRounded,
-  EditRounded,
-} from "@mui/icons-material";
+import { AddRounded, DeleteRounded, EditRounded } from "@mui/icons-material";
 import {
   Alert,
   Box,
@@ -30,7 +26,7 @@ import {
 import { api } from "../api";
 import { Metrics, PageHeader } from "../components/Shared";
 
-function getUserForm(user, activeProcesses) {
+function getUserForm(user, activeProcesses, activeManagers) {
   if (!user) {
     return {
       username: "",
@@ -38,8 +34,9 @@ function getUserForm(user, activeProcesses) {
       name: "",
       role: "USER",
       process: activeProcesses[0]?.name || "",
-      daily_capacity: 7,
+      daily_capacity: 8,
       active: true,
+      manager_id: "",
     };
   }
   const processIsActive = activeProcesses.some(
@@ -51,27 +48,34 @@ function getUserForm(user, activeProcesses) {
     name: user.name,
     role: user.role,
     process:
-      user.process === "ALL" &&
-      ["MANAGER", "ADMIN"].includes(user.role)
+      user.process === "ALL" && ["MANAGER", "ADMIN"].includes(user.role)
         ? "ALL"
         : processIsActive
           ? user.process
           : "",
-    daily_capacity: user.daily_capacity || 7,
+    daily_capacity: user.daily_capacity || 8,
     active: user.active,
+    manager_id:
+      user.role === "USER" &&
+      activeManagers.some((manager) => manager.id === user.manager_id)
+        ? user.manager_id
+        : "",
   };
 }
 
 export function UsersPage({ rows, processes, reload, notify }) {
+  const activeProcesses = processes.filter((process) => process.active);
+  const activeManagers = rows.filter(
+    (row) => row.active && row.role === "MANAGER",
+  );
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [error, setError] = useState("");
   const [pageError, setPageError] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyUserId, setBusyUserId] = useState(null);
-  const activeProcesses = processes.filter((process) => process.active);
   const [form, setForm] = useState(() =>
-    getUserForm(null, activeProcesses),
+    getUserForm(null, activeProcesses, activeManagers),
   );
   const processOptions =
     form.role === "USER"
@@ -81,7 +85,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
   function openDialog(user = null) {
     setError("");
     setEditingUser(user);
-    setForm(getUserForm(user, activeProcesses));
+    setForm(getUserForm(user, activeProcesses, activeManagers));
     setDialogOpen(true);
   }
 
@@ -102,7 +106,12 @@ export function UsersPage({ rows, processes, reload, notify }) {
       : role === "USER"
         ? activeProcesses[0]?.name || ""
         : "ALL";
-    setForm({ ...form, role, process });
+    setForm({
+      ...form,
+      role,
+      process,
+      manager_id: role === "USER" ? form.manager_id : "",
+    });
   }
 
   async function saveUser(event) {
@@ -114,6 +123,10 @@ export function UsersPage({ rows, processes, reload, notify }) {
         ...form,
         password: form.password || null,
         daily_capacity: Number(form.daily_capacity),
+        manager_id:
+          form.role === "USER" && form.manager_id
+            ? Number(form.manager_id)
+            : null,
       };
       if (editingUser) {
         await api.put(`/users/${editingUser.id}`, payload);
@@ -136,7 +149,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
   async function deleteUser(user) {
     if (
       !window.confirm(
-        `Delete ${user.name}? Users with timesheet or leave history must be deactivated instead.`,
+        `Delete ${user.name}? Users with timesheet, leave, or assigned-user history must be reassigned or deactivated instead.`,
       )
     ) {
       return;
@@ -194,6 +207,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
                     "Name",
                     "Username",
                     "Role",
+                    "Manager",
                     "Process",
                     "Daily capacity",
                     "Status",
@@ -211,9 +225,13 @@ export function UsersPage({ rows, processes, reload, notify }) {
                     </TableCell>
                     <TableCell>{row.username}</TableCell>
                     <TableCell>{row.role}</TableCell>
+                    <TableCell>
+                      {rows.find((manager) => manager.id === row.manager_id)
+                        ?.name || "—"}
+                    </TableCell>
                     <TableCell>{row.process}</TableCell>
                     <TableCell>
-                      {Number(row.daily_capacity || 7).toFixed(2)} hrs
+                      {Number(row.daily_capacity || 8).toFixed(2)} hrs
                     </TableCell>
                     <TableCell>
                       <Chip
@@ -257,9 +275,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
           slotProps={{ paper: { className: "portal-dialog" } }}
         >
           <Box component="form" onSubmit={saveUser}>
-            <DialogTitle>
-              {editingUser ? "Edit User" : "Add User"}
-            </DialogTitle>
+            <DialogTitle>{editingUser ? "Edit User" : "Add User"}</DialogTitle>
             <DialogContent>
               <Stack spacing={2} mt={1}>
                 {error && <Alert severity="error">{error}</Alert>}
@@ -280,9 +296,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
                   required
                 />
                 <TextField
-                  label={
-                    editingUser ? "New password (optional)" : "Password"
-                  }
+                  label={editingUser ? "New password (optional)" : "Password"}
                   type="password"
                   value={form.password}
                   onChange={(event) =>
@@ -290,7 +304,9 @@ export function UsersPage({ rows, processes, reload, notify }) {
                   }
                   required={!editingUser}
                   helperText={
-                    editingUser ? "Leave blank to keep the current password." : ""
+                    editingUser
+                      ? "Leave blank to keep the current password."
+                      : ""
                   }
                 />
                 <TextField
@@ -305,6 +321,27 @@ export function UsersPage({ rows, processes, reload, notify }) {
                     </MenuItem>
                   ))}
                 </TextField>
+                {form.role === "USER" && (
+                  <TextField
+                    select
+                    label="Manager"
+                    value={form.manager_id}
+                    onChange={(event) =>
+                      setForm({
+                        ...form,
+                        manager_id: event.target.value,
+                      })
+                    }
+                    helperText="Only active MANAGER accounts can be assigned."
+                  >
+                    <MenuItem value="">No manager assigned</MenuItem>
+                    {activeManagers.map((manager) => (
+                      <MenuItem key={manager.id} value={manager.id}>
+                        {manager.name}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
                 <TextField
                   select
                   label="Process"
@@ -339,7 +376,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
                     })
                   }
                   slotProps={{
-                    htmlInput: { min: 0.01, max: 7, step: 0.25 },
+                    htmlInput: { min: 0.01, max: 8, step: 0.25 },
                   }}
                   required
                 />

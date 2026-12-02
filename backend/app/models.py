@@ -3,7 +3,7 @@ from sqlalchemy.orm import relationship
 from datetime import datetime
 from .database import Base
 class Employee(Base):
-    __tablename__='employees'; id=Column(Integer,primary_key=True); code=Column(String,unique=True,index=True); name=Column(String); email=Column(String); role=Column(String,default='USER'); process=Column(String); daily_capacity=Column(Float,default=7); active=Column(Boolean,default=True)
+    __tablename__='employees'; id=Column(Integer,primary_key=True); code=Column(String,unique=True,index=True); name=Column(String); email=Column(String); role=Column(String,default='USER'); process=Column(String); daily_capacity=Column(Float,default=8); active=Column(Boolean,default=True)
 class Fund(Base):
     __tablename__='funds'; id=Column(Integer,primary_key=True); code=Column(String,unique=True); name=Column(String); fund_type=Column(String); process=Column(String); active=Column(Boolean,default=True)
 class Task(Base):

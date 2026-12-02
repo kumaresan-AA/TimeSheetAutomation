@@ -1,9 +1,36 @@
 import axios from "axios";
 
+export const ACCESS_TOKEN_KEY = "timesheet_access_token";
+export const CURRENT_USER_KEY = "timesheet_current_user";
+export const UNAUTHORIZED_EVENT = "timesheet:unauthorized";
+
 export const api = axios.create({
   baseURL: "/api",
   timeout: 15000,
 });
+
+api.interceptors.request.use((config) => {
+  const token = window.sessionStorage.getItem(ACCESS_TOKEN_KEY);
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (
+      error.response?.status === 401 &&
+      window.sessionStorage.getItem(ACCESS_TOKEN_KEY)
+    ) {
+      window.sessionStorage.removeItem(ACCESS_TOKEN_KEY);
+      window.sessionStorage.removeItem(CURRENT_USER_KEY);
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
+    return Promise.reject(error);
+  },
+);
 
 export async function downloadWorkbook(endpoint, params) {
   const response = await api.get(endpoint, {

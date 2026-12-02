@@ -27,7 +27,7 @@ export function Login({ onLogin }) {
     setError("");
     try {
       const response = await api.post("/login", form);
-      onLogin(response.data);
+      onLogin(response.data.user, response.data.access_token);
     } catch (err) {
       setError(
         err.response?.data?.detail || "Unable to connect to the backend.",

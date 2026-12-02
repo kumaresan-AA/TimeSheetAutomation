@@ -26,11 +26,11 @@ const today = new Date().toISOString().slice(0, 10);
 const LEAVE_OPTIONS = {
   FULL_DAY: {
     label: "Full Day",
-    hours: 7,
+    hours: 8,
   },
   HALF_DAY: {
     label: "Half Day",
-    hours: 3.5,
+    hours: 4,
   },
 };
 
@@ -163,7 +163,7 @@ export function LeavePage({
   }
 
   function getLeaveLabel(hours) {
-    return Number(hours) === 7
+    return Number(hours) === 8
       ? "Full Day"
       : "Half Day";
   }
@@ -289,7 +289,7 @@ export function LeavePage({
                 "FULL_DAY" ? (
                   <Alert severity="info">
                     Full Day removes
-                    7 hours from available
+                    8 hours from available
                     capacity. Do not enter
                     working hours for this
                     date.
@@ -297,10 +297,10 @@ export function LeavePage({
                 ) : (
                   <Alert severity="info">
                     Half Day removes
-                    3.5 hours from available
+                    4 hours from available
                     capacity. Enter only the
                     hours actually worked,
-                    up to 3.5 hours.
+                    up to 4 hours.
                   </Alert>
                 )}
 
@@ -389,7 +389,7 @@ export function LeavePage({
                               color={
                                 Number(
                                   row.hours,
-                                ) === 7
+                                ) === 8
                                   ? "primary"
                                   : "secondary"
                               }

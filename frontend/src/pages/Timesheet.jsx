@@ -228,7 +228,7 @@ export function Timesheet({
     );
 
   const dailyCapacity =
-    Number(user.daily_capacity) || 7;
+    Number(user.daily_capacity) || 8;
 
   const scheduledCapacity =
     5 * dailyCapacity;

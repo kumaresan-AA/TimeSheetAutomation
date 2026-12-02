@@ -43,6 +43,7 @@ import { WeeklyUtilization } from "../pages/WeeklyUtilization";
 import { LeavePage } from "../pages/Leave";
 import { MasterPage } from "../pages/MasterPage";
 import { UsersPage } from "../pages/Users";
+import { CalendarPage } from "../pages/Calendar";
 
 export function Portal({ user, logout }) {
   const defaultPage =
@@ -143,18 +144,21 @@ export function Portal({ user, logout }) {
     user.role === "USER"
       ? [
           ["timesheet", "My Timesheet", CalendarMonthRounded],
+          ["calendar", "My Calendar", CalendarMonthRounded],
           ["my-summary", "My Summary", QueryStatsRounded],
           ["leave", "My Leave", EventAvailableRounded],
         ]
       : user.role === "MANAGER"
         ? [
             ["team", "Team Timesheets", GroupsRounded],
+            ["calendar", "Team Calendar", CalendarMonthRounded],
             ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
             ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
             ["leave", "Team Leave", EventAvailableRounded],
           ]
         : [
             ["funds", "Funds", PaidRounded],
+            ["calendar", "Organization Calendar", CalendarMonthRounded],
             ["users", "Users", GroupsRounded],
             ["tasks", "Tasks", ChecklistRounded],
             ["clients", "Clients", BusinessRounded],
@@ -325,6 +329,7 @@ export function Portal({ user, logout }) {
             notify={setNotice}
           />
         )}
+        {page === "calendar" && <CalendarPage user={user} />}
         {page === "my-summary" && (
           <MySummary user={user} rows={data.weeklyTimesheet} />
         )}

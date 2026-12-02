@@ -47,6 +47,14 @@ class WeeklyUtilizationTests(unittest.TestCase):
             process="OPS",
             active=True,
         )
+        self.admin = User(
+            username="report-admin",
+            password="test",
+            name="Report Admin",
+            role="ADMIN",
+            process="ALL",
+            active=True,
+        )
         self.task = Task(name="Report Task")
         self.process = ProcessMaster(name="OPS", active=True)
         self.allocation_group = AllocationGroup(
@@ -57,6 +65,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
         self.db.add_all(
             [
                 self.employee,
+                self.admin,
                 self.task,
                 self.process,
                 self.allocation_group,
@@ -76,7 +85,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 Entry(
                     user_id=self.employee.id,
                     work_date=start_date + timedelta(days=day_offset),
-                    total_hrs=7,
+                    total_hrs=8,
                     work_type="GENERAL",
                     task_id=self.task.id,
                     process_supported="OPS",
@@ -96,7 +105,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
             Leave(
                 user_id=self.employee.id,
                 leave_date=start_date + timedelta(days=1),
-                hours=7,
+                hours=8,
             )
         )
         self.db.commit()
@@ -105,13 +114,14 @@ class WeeklyUtilizationTests(unittest.TestCase):
             start_date,
             end_date,
             db=self.db,
+            current_user=self.admin,
         )[0]
 
         self.assertEqual(weekday_count(start_date, end_date), 5)
-        self.assertEqual(report["scheduled_capacity"], 35)
-        self.assertEqual(report["leave_hours"], 7)
-        self.assertEqual(report["available_capacity"], 28)
-        self.assertEqual(report["actual_hours"], 28)
+        self.assertEqual(report["scheduled_capacity"], 40)
+        self.assertEqual(report["leave_hours"], 8)
+        self.assertEqual(report["available_capacity"], 32)
+        self.assertEqual(report["actual_hours"], 32)
         self.assertEqual(report["utilization"], 100)
 
     def test_full_week_leave_has_zero_utilization_capacity(self):
@@ -122,7 +132,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 Leave(
                     user_id=self.employee.id,
                     leave_date=start_date + timedelta(days=day_offset),
-                    hours=7,
+                    hours=8,
                 )
             )
         self.db.commit()
@@ -131,6 +141,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
             start_date,
             end_date,
             db=self.db,
+            current_user=self.admin,
         )[0]
 
         self.assertEqual(report["available_capacity"], 0)
@@ -143,6 +154,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 date(2026, 3, 8),
                 date(2026, 3, 2),
                 db=self.db,
+                current_user=self.admin,
             )
 
     def test_leave_entry_rejects_more_than_full_day_and_weekends(self):
@@ -150,26 +162,29 @@ class WeeklyUtilizationTests(unittest.TestCase):
             LeaveIn(
                 user_id=self.employee.id,
                 leave_date=date(2026, 3, 2),
-                hours=3.5,
+                hours=4,
             ),
             self.db,
+            current_user=self.employee,
         )
         create_leave(
             LeaveIn(
                 user_id=self.employee.id,
                 leave_date=date(2026, 3, 2),
-                hours=3.5,
+                hours=4,
             ),
             self.db,
+            current_user=self.employee,
         )
         with self.assertRaises(HTTPException):
             create_leave(
                 LeaveIn(
                     user_id=self.employee.id,
                     leave_date=date(2026, 3, 2),
-                    hours=3.5,
+                    hours=4,
                 ),
                 self.db,
+                current_user=self.employee,
             )
         with self.assertRaises(HTTPException):
             create_leave(
@@ -179,6 +194,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                     hours=1,
                 ),
                 self.db,
+                current_user=self.admin,
             )
 
     def test_admin_can_create_user_and_duplicate_usernames_are_rejected(self):
@@ -190,14 +206,15 @@ class WeeklyUtilizationTests(unittest.TestCase):
             process="OPS",
         )
 
-        created = create_user(payload, self.db)
+        created = create_user(payload, self.db, current_user=self.admin)
 
         self.assertEqual(created["username"], "new-user")
         self.assertEqual(created["name"], "New User")
         self.assertEqual(created["role"], "USER")
+        self.assertEqual(created["daily_capacity"], 8)
         self.assertNotIn("password", created)
         with self.assertRaises(HTTPException) as error:
-            create_user(payload, self.db)
+            create_user(payload, self.db, current_user=self.admin)
         self.assertEqual(error.exception.status_code, 409)
 
     def test_daily_capacity_is_used_in_leave_aware_reports(self):
@@ -206,7 +223,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
             Leave(
                 user_id=self.employee.id,
                 leave_date=date(2026, 3, 2),
-                hours=3.5,
+                hours=4,
             )
         )
         self.db.commit()
@@ -215,13 +232,14 @@ class WeeklyUtilizationTests(unittest.TestCase):
             date(2026, 3, 2),
             date(2026, 3, 8),
             db=self.db,
+            current_user=self.admin,
         )[0]
 
         self.assertEqual(report["daily_capacity"], 6)
         self.assertEqual(report["scheduled_capacity"], 30)
         self.assertEqual(report["half_day_leaves"], 1)
-        self.assertEqual(report["leave_hours"], 3.5)
-        self.assertEqual(report["available_capacity"], 26.5)
+        self.assertEqual(report["leave_hours"], 4)
+        self.assertEqual(report["available_capacity"], 26)
 
     def test_leave_conflict_uses_employee_daily_capacity(self):
         self.employee.daily_capacity = 6
@@ -231,22 +249,24 @@ class WeeklyUtilizationTests(unittest.TestCase):
             LeaveIn(
                 user_id=self.employee.id,
                 leave_date=leave_date,
-                hours=3.5,
+                hours=4,
             ),
             self.db,
+            current_user=self.employee,
         )
 
         create_entry(
             EntryIn(
                 user_id=self.employee.id,
                 work_date=leave_date,
-                total_hrs=2.5,
+                total_hrs=2,
                 work_type="GENERAL",
                 allocation_group_id=self.allocation_group.id,
                 task_id=self.task.id,
                 process_supported="OPS",
             ),
             self.db,
+            current_user=self.employee,
         )
 
         with self.assertRaises(HTTPException):
@@ -261,6 +281,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                     process_supported="OPS",
                 ),
                 self.db,
+                current_user=self.employee,
             )
 
     def test_workbook_opens_and_category_hours_reconcile(self):
@@ -311,7 +332,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
         categories = sum(summary.cell(5, column).value for column in (15, 16, 17))
         self.assertEqual(recorded, 6)
         self.assertEqual(categories, recorded)
-        self.assertEqual(workbook["Weekly Summary"].cell(5, 5).value, 35)
+        self.assertEqual(workbook["Weekly Summary"].cell(5, 5).value, 40)
 
     def test_workbook_export_applies_employee_and_process_filters(self):
         response = export_full_utilization_workbook(
@@ -320,6 +341,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
             employee_id=self.employee.id,
             process="OPS",
             db=self.db,
+            current_user=self.admin,
         )
         self.assertIn("spreadsheetml", response.media_type)
         self.assertIn("Weekly Utilization Tracker_", response.headers["content-disposition"])
@@ -331,6 +353,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 employee_id=self.employee.id,
                 process="OTHER",
                 db=self.db,
+                current_user=self.admin,
             )
         self.assertEqual(error.exception.status_code, 404)
 
@@ -344,6 +367,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 process="OPS",
             ),
             self.db,
+            current_user=self.admin,
         )
         updated = update_user(
             created["id"],
@@ -356,6 +380,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 active=False,
             ),
             self.db,
+            current_user=self.admin,
         )
         self.assertEqual(updated["daily_capacity"], 6)
         self.assertFalse(updated["active"])
@@ -364,12 +389,12 @@ class WeeklyUtilizationTests(unittest.TestCase):
             Leave(
                 user_id=created["id"],
                 leave_date=date(2026, 3, 2),
-                hours=3.5,
+                hours=4,
             )
         )
         self.db.commit()
         with self.assertRaises(HTTPException):
-            delete_user(created["id"], self.db)
+            delete_user(created["id"], self.db, current_user=self.admin)
 
     def test_master_dispatcher_rejects_placeholder_funds_and_protects_references(self):
         with self.assertRaises(HTTPException) as error:
@@ -377,6 +402,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 "funds",
                 MasterIn(code="-", name="Not a Fund"),
                 self.db,
+                current_user=self.admin,
             )
         self.assertEqual(error.exception.status_code, 400)
 
@@ -389,6 +415,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
                 process_supported="OPS",
             ),
             self.db,
+            current_user=self.admin,
         )
         fund = self.db.query(Fund).filter(Fund.code == "F-2").one()
         self.db.add(
@@ -405,7 +432,7 @@ class WeeklyUtilizationTests(unittest.TestCase):
         self.db.commit()
 
         with self.assertRaises(HTTPException) as error:
-            master_delete("funds", fund.id, self.db)
+            master_delete("funds", fund.id, self.db, current_user=self.admin)
         self.assertEqual(error.exception.status_code, 400)
 
 
