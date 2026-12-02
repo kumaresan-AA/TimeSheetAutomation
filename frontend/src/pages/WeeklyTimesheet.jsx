@@ -72,9 +72,15 @@ export function WeeklyTimesheet({ rows }) {
                     <TableCell>{row.extra_missing_hours}</TableCell>
                     <TableCell>
                       <Chip
-                        label={`${row.utilization}%`}
+                        label={
+                          row.utilization === null
+                            ? "N/A"
+                            : `${Number(row.utilization).toFixed(2)}%`
+                        }
                         color={
-                          row.utilization > 100
+                          row.utilization === null
+                            ? "default"
+                            : row.utilization > 100
                             ? "warning"
                             : row.utilization >= 80
                               ? "success"

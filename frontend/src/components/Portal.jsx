@@ -40,7 +40,9 @@ import { Team } from "../pages/Team";
 import { MySummary } from "../pages/MySummary";
 import { WeeklyTimesheet } from "../pages/WeeklyTimesheet";
 import { WeeklyUtilization } from "../pages/WeeklyUtilization";
+import { LeavePage } from "../pages/Leave";
 import { MasterPage } from "../pages/MasterPage";
+import { UsersPage } from "../pages/Users";
 
 export function Portal({ user, logout }) {
   const defaultPage =
@@ -59,7 +61,6 @@ export function Portal({ user, logout }) {
     allocationGroups: [],
     users: [],
     weeklyTimesheet: [],
-    weeklyUtilization: [],
   });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -72,27 +73,17 @@ export function Portal({ user, logout }) {
     setLoadError("");
     try {
       const params = user.role === "USER" ? { user_id: user.id } : {};
-      const [
-        funds,
-        tasks,
-        clients,
-        processes,
-        groups,
-        users,
-        entries,
-        weekly,
-        utilization,
-      ] = await Promise.all([
-        api.get("/funds"),
-        api.get("/tasks"),
-        api.get("/clients"),
-        api.get("/processes"),
-        api.get("/allocation-groups"),
-        api.get("/users"),
-        api.get("/entries", { params }),
-        api.get("/reports/weekly-timesheet"),
-        api.get("/reports/weekly-utilization"),
-      ]);
+      const [funds, tasks, clients, processes, groups, users, entries, weekly] =
+        await Promise.all([
+          api.get("/funds"),
+          api.get("/tasks"),
+          api.get("/clients"),
+          api.get("/processes"),
+          api.get("/allocation-groups"),
+          api.get("/users"),
+          api.get("/entries", { params }),
+          api.get("/reports/weekly-timesheet"),
+        ]);
       setData({
         funds: Array.isArray(funds.data) ? funds.data : [],
         tasks: Array.isArray(tasks.data) ? tasks.data : [],
@@ -102,9 +93,6 @@ export function Portal({ user, logout }) {
         users: Array.isArray(users.data) ? users.data : [],
         entries: Array.isArray(entries.data) ? entries.data : [],
         weeklyTimesheet: Array.isArray(weekly.data) ? weekly.data : [],
-        weeklyUtilization: Array.isArray(utilization.data)
-          ? utilization.data
-          : [],
       });
     } catch (err) {
       setLoadError(
@@ -156,15 +144,18 @@ export function Portal({ user, logout }) {
       ? [
           ["timesheet", "My Timesheet", CalendarMonthRounded],
           ["my-summary", "My Summary", QueryStatsRounded],
+          ["leave", "My Leave", EventAvailableRounded],
         ]
       : user.role === "MANAGER"
         ? [
             ["team", "Team Timesheets", GroupsRounded],
             ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
             ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
+            ["leave", "Team Leave", EventAvailableRounded],
           ]
         : [
             ["funds", "Funds", PaidRounded],
+            ["users", "Users", GroupsRounded],
             ["tasks", "Tasks", ChecklistRounded],
             ["clients", "Clients", BusinessRounded],
             ["processes", "Processes", AccountTreeRounded],
@@ -172,6 +163,7 @@ export function Portal({ user, logout }) {
             ["all-entries", "All Entries", EventAvailableRounded],
             ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
             ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
+            ["leave", "Team Leave", EventAvailableRounded],
           ];
 
   const activePage =
@@ -355,7 +347,27 @@ export function Portal({ user, logout }) {
           <WeeklyTimesheet rows={data.weeklyTimesheet} />
         )}
         {page === "weekly-utilization" && (
-          <WeeklyUtilization rows={data.weeklyUtilization} />
+          <WeeklyUtilization
+            users={data.users}
+            processes={data.processes}
+            notify={setNotice}
+          />
+        )}
+        {page === "leave" && (
+          <LeavePage
+            user={user}
+            users={data.users}
+            reload={load}
+            notify={setNotice}
+          />
+        )}
+        {page === "users" && (
+          <UsersPage
+            rows={data.users}
+            processes={data.processes}
+            reload={load}
+            notify={setNotice}
+          />
         )}
         {[
           "funds",

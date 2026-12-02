@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import sqlite3
@@ -15,11 +16,20 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, Session, relationship
-from datetime import date
+from datetime import date, timedelta
+from io import BytesIO
+from collections import defaultdict
+import re
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.worksheet.table import Table, TableStyleInfo
+from openpyxl.utils import get_column_letter
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DATABASE_FILE = BACKEND_DIR / "timesheet_poc.db"
 DB = f"sqlite:///{DATABASE_FILE.as_posix()}"
+DAILY_CAPACITY_HOURS = 7
 engine = create_engine(DB, connect_args={"check_same_thread": False})
 Local = sessionmaker(bind=engine)
 Base = declarative_base()
@@ -56,6 +66,15 @@ def migrate_existing_database():
             if "entries" in tables
             else set()
         )
+        user_columns = (
+            {row[1] for row in connection.execute("PRAGMA table_info(users)")}
+            if "users" in tables
+            else set()
+        )
+        if "daily_capacity" not in user_columns and "users" in tables:
+            connection.execute(
+                "ALTER TABLE users ADD COLUMN daily_capacity FLOAT NOT NULL DEFAULT 7.0"
+            )
         if "allocation_group_id" not in entry_columns:
             if "entries" in tables:
                 connection.execute(
@@ -64,6 +83,10 @@ def migrate_existing_database():
         if "client_id" not in entry_columns:
             if "entries" in tables:
                 connection.execute("ALTER TABLE entries ADD COLUMN client_id INTEGER")
+        if "process_supported" not in entry_columns and "entries" in tables:
+            connection.execute(
+                "ALTER TABLE entries ADD COLUMN process_supported VARCHAR NOT NULL DEFAULT 'ALL'"
+            )
         connection.commit()
     finally:
         connection.close()
@@ -77,6 +100,11 @@ class User(Base):
     name = Column(String)
     role = Column(String)
     process = Column(String)
+    daily_capacity = Column(
+        Float,
+        nullable=False,
+        default=DAILY_CAPACITY_HOURS,
+    )
     active = Column(Boolean, default=True)
 
 
@@ -255,6 +283,16 @@ class Entry(Base):
     client = relationship("Client")
 
 
+class Leave(Base):
+    __tablename__ = "leaves"
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    leave_date = Column(Date, nullable=False, index=True)
+    hours = Column(Float, nullable=False)
+    user = relationship("User")
+
+
 migrate_existing_database()
 Base.metadata.create_all(engine)
 
@@ -273,6 +311,30 @@ get_db = db
 class Login(BaseModel):
     username: str
     password: str
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    role: str = "USER"
+    process: str = Field(min_length=1)
+    daily_capacity: float = Field(
+        default=DAILY_CAPACITY_HOURS,
+        gt=0,
+        le=DAILY_CAPACITY_HOURS,
+    )
+    active: bool = True
+
+
+class UserUpdate(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1)
+    role: str
+    process: str = Field(min_length=1)
+    daily_capacity: float = Field(gt=0, le=DAILY_CAPACITY_HOURS)
+    active: bool
+    password: str | None = None
 
 
 class FundIn(BaseModel):
@@ -330,9 +392,17 @@ class BulkEntryIn(BaseModel):
     entries: list[EntryIn] = Field(min_length=1)
 
 
+class LeaveIn(BaseModel):
+    user_id: int
+    leave_date: date
+    hours: float = Field(gt=0, le=DAILY_CAPACITY_HOURS)
+
+
 class MasterIn(BaseModel):
     name: str
     code: str = ""
+    fund_type: str = "GENERAL"
+    process_supported: str = "ALL"
     active: bool = True
 
 
@@ -598,7 +668,12 @@ def seed():
 
         for fund_data in funds:
             existing_fund = (
-                session.query(Fund).filter(Fund.code == fund_data["code"]).first()
+                session.query(Fund)
+                .filter(
+                    (Fund.code == fund_data["code"])
+                    | (Fund.name == fund_data["name"])
+                )
+                .first()
             )
 
             if existing_fund is None:
@@ -663,6 +738,7 @@ def ud(x):
         "name": x.name,
         "role": x.role,
         "process": x.process,
+        "daily_capacity": x.daily_capacity,
         "active": x.active,
     }
 
@@ -703,12 +779,107 @@ def users(s: Session = Depends(db)):
     return [ud(x) for x in s.query(User).all()]
 
 
-@app.get("/api/funds")
-def funds(s: Session = Depends(db)):
-    return [
-        {"id": x.id, "code": x.code, "name": x.name, "active": x.active}
-        for x in s.query(Fund).all()
-    ]
+def validate_user_process(process: str, role: str, session: Session):
+    if process == "ALL" and role in {"MANAGER", "ADMIN"}:
+        return
+    active_process = (
+        session.query(ProcessMaster)
+        .filter(
+            ProcessMaster.name == process,
+            ProcessMaster.active.is_(True),
+        )
+        .first()
+    )
+    if active_process is None:
+        raise HTTPException(400, "Select an active process.")
+
+
+@app.post("/api/users", status_code=201)
+def create_user(payload: UserCreate, s: Session = Depends(db)):
+    username = payload.username.strip()
+    name = payload.name.strip()
+    process = payload.process.strip()
+    role = payload.role.strip().upper()
+    if role not in {"USER", "MANAGER", "ADMIN"}:
+        raise HTTPException(400, "Select a valid user role.")
+    if not username or not name or not process or not payload.password:
+        raise HTTPException(400, "Username, name, password, and process are required.")
+    if s.query(User).filter(User.username == username).first():
+        raise HTTPException(409, "That username already exists.")
+    validate_user_process(process, role, s)
+
+    user = User(
+        username=username,
+        password=payload.password,
+        name=name,
+        role=role,
+        process=process,
+        daily_capacity=payload.daily_capacity,
+        active=payload.active,
+    )
+    s.add(user)
+    s.commit()
+    s.refresh(user)
+    return ud(user)
+
+
+@app.put("/api/users/{user_id}")
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    s: Session = Depends(db),
+):
+    user = s.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found.")
+
+    username = payload.username.strip()
+    name = payload.name.strip()
+    process = payload.process.strip()
+    role = payload.role.strip().upper()
+    if role not in {"USER", "MANAGER", "ADMIN"}:
+        raise HTTPException(400, "Select a valid user role.")
+    if not username or not name or not process:
+        raise HTTPException(400, "Username, name, and process are required.")
+    duplicate = (
+        s.query(User)
+        .filter(User.username == username, User.id != user_id)
+        .first()
+    )
+    if duplicate:
+        raise HTTPException(409, "That username already exists.")
+    if payload.password == "":
+        raise HTTPException(400, "Password cannot be empty.")
+    validate_user_process(process, role, s)
+
+    user.username = username
+    user.name = name
+    user.role = role
+    user.process = process
+    user.daily_capacity = payload.daily_capacity
+    user.active = payload.active
+    if payload.password is not None:
+        user.password = payload.password
+    s.commit()
+    s.refresh(user)
+    return ud(user)
+
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int, s: Session = Depends(db)):
+    user = s.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "User not found.")
+    has_entries = s.query(Entry.id).filter(Entry.user_id == user_id).first()
+    has_leave = s.query(Leave.id).filter(Leave.user_id == user_id).first()
+    if has_entries or has_leave:
+        raise HTTPException(
+            400,
+            "This user has timesheet or leave records. Deactivate the user instead.",
+        )
+    s.delete(user)
+    s.commit()
+    return {"ok": True}
 
 
 @app.get("/api/tasks")
@@ -756,6 +927,13 @@ def validate_entry_master_data(
     payload: EntryIn,
     db: Session,
 ):
+    user = db.get(User, payload.user_id)
+    if user is None or not user.active or user.role != "USER":
+        raise HTTPException(
+            status_code=400,
+            detail="Select an active employee.",
+        )
+
     if not payload.fund_id and not payload.allocation_group_id:
         raise HTTPException(
             status_code=400,
@@ -809,6 +987,72 @@ def validate_entry_master_data(
                 detail="Select an active Client.",
             )
 
+    process = (
+        db.query(ProcessMaster)
+        .filter(
+            ProcessMaster.name == payload.process_supported,
+            ProcessMaster.active.is_(True),
+        )
+        .first()
+    )
+    if process is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Select an active Process.",
+        )
+
+
+def validate_work_hours_against_leave(
+    *,
+    db: Session,
+    user_id: int,
+    work_date: date,
+    new_hours: float,
+    entry_id: int | None = None,
+    additional_hours: float = 0,
+):
+    user = db.get(User, user_id)
+    if user is None or not user.active or user.role != "USER":
+        raise HTTPException(status_code=400, detail="Select an active employee.")
+
+    leave_hours = float(
+        db.query(func.coalesce(func.sum(Leave.hours), 0))
+        .filter(Leave.user_id == user_id, Leave.leave_date == work_date)
+        .scalar()
+        or 0
+    )
+    daily_capacity = min(
+        float(user.daily_capacity or DAILY_CAPACITY_HOURS),
+        DAILY_CAPACITY_HOURS,
+    )
+    if leave_hours >= daily_capacity:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "A full-day leave exists for this date. "
+                "Working hours cannot be entered."
+            ),
+        )
+
+    query = db.query(func.coalesce(func.sum(Entry.total_hrs), 0)).filter(
+        Entry.user_id == user_id,
+        Entry.work_date == work_date,
+    )
+    if entry_id is not None:
+        query = query.filter(Entry.id != entry_id)
+    existing_hours = float(query.scalar() or 0)
+    maximum_work_hours = max(0, daily_capacity - leave_hours)
+    requested_total = existing_hours + additional_hours + float(new_hours)
+    if requested_total > maximum_work_hours:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Leave exists on {work_date}. Maximum working hours are "
+                f"{maximum_work_hours:.2f}, but the requested daily total "
+                f"is {requested_total:.2f}."
+            ),
+        )
+
 
 @app.post("/api/entries")
 def create_entry(
@@ -818,6 +1062,12 @@ def create_entry(
     validate_entry_master_data(
         payload,
         db,
+    )
+    validate_work_hours_against_leave(
+        db=db,
+        user_id=payload.user_id,
+        work_date=payload.work_date,
+        new_hours=payload.total_hrs,
     )
 
     entry = Entry(**payload.model_dump())
@@ -834,8 +1084,18 @@ def create_entries_bulk(
     payload: BulkEntryIn,
     db: Session = Depends(get_db),
 ):
+    additional_hours_by_day = defaultdict(float)
     for payload_entry in payload.entries:
         validate_entry_master_data(payload_entry, db)
+        key = (payload_entry.user_id, payload_entry.work_date)
+        validate_work_hours_against_leave(
+            db=db,
+            user_id=payload_entry.user_id,
+            work_date=payload_entry.work_date,
+            new_hours=payload_entry.total_hrs,
+            additional_hours=additional_hours_by_day[key],
+        )
+        additional_hours_by_day[key] += float(payload_entry.total_hrs)
 
     entries = [Entry(**payload_entry.model_dump()) for payload_entry in payload.entries]
     db.add_all(entries)
@@ -865,6 +1125,13 @@ def update_entry(
         payload,
         db,
     )
+    validate_work_hours_against_leave(
+        db=db,
+        user_id=payload.user_id,
+        work_date=payload.work_date,
+        new_hours=payload.total_hrs,
+        entry_id=entry_id,
+    )
 
     for field, value in payload.model_dump().items():
         setattr(entry, field, value)
@@ -875,73 +1142,189 @@ def update_entry(
     return entry_to_dict(entry)
 
 
+@app.delete("/api/entries/{entry_id}")
+def delete_entry(
+    entry_id: int,
+    db: Session = Depends(get_db),
+):
+    entry = db.get(Entry, entry_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Timesheet entry not found.",
+        )
+    db.delete(entry)
+    db.commit()
+    return {"ok": True}
+
+
 @app.get("/api/summary")
 def summary(s: Session = Depends(db)):
-    out = []
-    for u in s.query(User).filter_by(role="USER").all():
-        hrs = (
-            s.query(func.coalesce(func.sum(Entry.total_hrs), 0))
-            .filter_by(user_id=u.id)
-            .scalar()
+    start_date, end_date = resolve_report_range(None, None)
+    return [
+        {
+            "id": row["employee"].id,
+            "employee": row["employee"].name,
+            "process": row["employee"].process,
+            "hours": row["recorded_hours"],
+            "capacity": row["available_capacity"],
+            "utilization": row["utilization"],
+        }
+        for row in get_period_report_rows(s, start_date, end_date)
+    ]
+
+
+MASTER_MODELS = {
+    "funds": Fund,
+    "tasks": Task,
+    "clients": Client,
+    "processes": ProcessMaster,
+    "allocation-groups": AllocationGroup,
+}
+
+
+def master_model(kind: str):
+    model = MASTER_MODELS.get(kind)
+    if model is None:
+        raise HTTPException(404, "Master record type not found.")
+    return model
+
+
+def master_is_referenced(kind: str, record_id: int, name: str, s: Session) -> bool:
+    if kind == "funds":
+        return s.query(Entry.id).filter(Entry.fund_id == record_id).first() is not None
+    if kind == "tasks":
+        return s.query(Entry.id).filter(Entry.task_id == record_id).first() is not None
+    if kind == "clients":
+        return s.query(Entry.id).filter(Entry.client_id == record_id).first() is not None
+    if kind == "allocation-groups":
+        return (
+            s.query(Entry.id)
+            .filter(Entry.allocation_group_id == record_id)
+            .first()
+            is not None
         )
-        out.append(
-            {
-                "id": u.id,
-                "employee": u.name,
-                "process": u.process,
-                "hours": round(hrs, 2),
-                "capacity": 133 if u.name == "Manjula" else 147,
-                "utilization": round(
-                    hrs / (133 if u.name == "Manjula" else 147) * 100, 2
-                ),
-            }
+    return any(
+        query.first() is not None
+        for query in (
+            s.query(User.id).filter(User.process == name),
+            s.query(Entry.id).filter(Entry.process_supported == name),
+            s.query(Fund.id).filter(Fund.process_supported == name),
+            s.query(Task.id).filter(Task.process_supported == name),
+            s.query(AllocationGroup.id).filter(
+                AllocationGroup.process_supported == name
+            ),
         )
-    return out
+    )
+
+
+def master_duplicate(kind: str, payload: MasterIn, s: Session, record_id=None):
+    model = master_model(kind)
+    query = s.query(model)
+    if record_id is not None:
+        query = query.filter(model.id != record_id)
+
+    if kind == "funds":
+        query = query.filter((Fund.code == payload.code) | (Fund.name == payload.name))
+    else:
+        query = query.filter(model.name == payload.name)
+    return query.first() is not None
+
+
+def build_master_record(kind: str, payload: MasterIn):
+    values = {"name": payload.name, "active": payload.active}
+    if kind == "funds":
+        if not payload.code.strip() or payload.code.strip() == "-":
+            raise HTTPException(400, "Fund ID is required.")
+        values.update(
+            code=payload.code.strip(),
+            fund_type=payload.fund_type,
+            process_supported=payload.process_supported,
+        )
+    elif kind in {"tasks", "allocation-groups"}:
+        values["process_supported"] = payload.process_supported
+    return master_model(kind)(**values)
+
+
+def update_master_record(record, kind: str, payload: MasterIn):
+    record.name = payload.name
+    record.active = payload.active
+    if kind == "funds":
+        if not payload.code.strip() or payload.code.strip() == "-":
+            raise HTTPException(400, "Fund ID is required.")
+        record.code = payload.code.strip()
+        record.fund_type = payload.fund_type
+        record.process_supported = payload.process_supported
+    elif kind in {"tasks", "allocation-groups"}:
+        record.process_supported = payload.process_supported
 
 
 @app.post("/api/admin/{kind}")
-def master_add(kind: str, v: MasterIn, s: Session = Depends(db)):
-    x = (
-        Fund(name=v.name, code=v.code, active=v.active)
-        if kind == "funds"
-        else Task(name=v.name, active=v.active)
-    )
-    s.add(x)
+def master_add(kind: str, payload: MasterIn, s: Session = Depends(db)):
+    payload.name = payload.name.strip()
+    payload.code = payload.code.strip()
+    master_model(kind)
+    if not payload.name:
+        raise HTTPException(400, "Name is required.")
+    if master_duplicate(kind, payload, s):
+        message = (
+            "A Fund with the same ID or name already exists."
+            if kind == "funds"
+            else "A record with the same name already exists."
+        )
+        raise HTTPException(409, message)
+    record = build_master_record(kind, payload)
+    s.add(record)
     s.commit()
     return {"ok": True}
 
 
 @app.put("/api/admin/{kind}/{i}")
-def master_edit(kind: str, i: int, v: MasterIn, s: Session = Depends(db)):
-    x = s.get(Fund if kind == "funds" else Task, i)
-    if not x:
-        raise HTTPException(404, "Record not found")
-    x.name = v.name
-    x.active = v.active
-    if kind == "funds":
-        x.code = v.code
+def master_edit(kind: str, i: int, payload: MasterIn, s: Session = Depends(db)):
+    payload.name = payload.name.strip()
+    payload.code = payload.code.strip()
+    model = master_model(kind)
+    record = s.get(model, i)
+    if record is None:
+        raise HTTPException(404, "Record not found.")
+    if not payload.name:
+        raise HTTPException(400, "Name is required.")
+    if master_duplicate(kind, payload, s, i):
+        message = (
+            "Another Fund already uses this ID or name."
+            if kind == "funds"
+            else "Another record already uses this name."
+        )
+        raise HTTPException(409, message)
+    update_master_record(record, kind, payload)
     s.commit()
     return {"ok": True}
 
 
 @app.delete("/api/admin/{kind}/{i}")
 def master_delete(kind: str, i: int, s: Session = Depends(db)):
-    model = Fund if kind == "funds" else Task
-    x = s.get(model, i)
-    if not x:
-        raise HTTPException(404, "Record not found")
-    used = (
-        s.query(Entry).filter(Entry.fund_id == i).count()
-        if kind == "funds"
-        else s.query(Entry).filter(Entry.task_id == i).count()
-    )
-    if used:
+    model = master_model(kind)
+    record = s.get(model, i)
+    if record is None:
+        raise HTTPException(404, "Record not found.")
+    if master_is_referenced(kind, i, record.name, s):
         raise HTTPException(
-            400, "This record is used in a timesheet. Mark it inactive instead."
+            400,
+            "This record is referenced by timesheet data. Mark it inactive instead.",
         )
-    s.delete(x)
+    s.delete(record)
     s.commit()
     return {"ok": True}
+
+
+def leave_to_dict(leave: Leave):
+    return {
+        "id": leave.id,
+        "user_id": leave.user_id,
+        "employee": leave.user.name,
+        "leave_date": str(leave.leave_date),
+        "hours": leave.hours,
+    }
 
 
 @app.get("/api/funds")
@@ -957,100 +1340,6 @@ def get_funds(
     funds = query.order_by(Fund.name).all()
 
     return [fund_to_dict(fund) for fund in funds]
-
-
-@app.post("/api/admin/funds")
-def create_fund(
-    payload: FundIn,
-    db: Session = Depends(get_db),
-):
-    duplicate = (
-        db.query(Fund)
-        .filter((Fund.code == payload.code) | (Fund.name == payload.name))
-        .first()
-    )
-
-    if duplicate:
-        raise HTTPException(
-            status_code=400,
-            detail="A Fund with the same ID or name already exists.",
-        )
-
-    fund = Fund(**payload.model_dump())
-
-    db.add(fund)
-    db.commit()
-    db.refresh(fund)
-
-    return fund_to_dict(fund)
-
-
-@app.put("/api/admin/funds/{fund_id}")
-def update_fund(
-    fund_id: int,
-    payload: FundIn,
-    db: Session = Depends(get_db),
-):
-    fund = db.get(Fund, fund_id)
-
-    if not fund:
-        raise HTTPException(
-            status_code=404,
-            detail="Fund not found.",
-        )
-
-    duplicate = (
-        db.query(Fund)
-        .filter(
-            Fund.id != fund_id,
-            ((Fund.code == payload.code) | (Fund.name == payload.name)),
-        )
-        .first()
-    )
-
-    if duplicate:
-        raise HTTPException(
-            status_code=400,
-            detail="Another Fund already uses this ID or name.",
-        )
-
-    for field, value in payload.model_dump().items():
-        setattr(fund, field, value)
-
-    db.commit()
-    db.refresh(fund)
-
-    return fund_to_dict(fund)
-
-
-@app.delete("/api/admin/funds/{fund_id}")
-def delete_fund(
-    fund_id: int,
-    db: Session = Depends(get_db),
-):
-    fund = db.get(Fund, fund_id)
-
-    if not fund:
-        raise HTTPException(
-            status_code=404,
-            detail="Fund not found.",
-        )
-
-    is_used = db.query(Entry).filter(Entry.fund_id == fund_id).first()
-
-    if is_used:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "This Fund is already used in a timesheet. "
-                "Mark the Fund as inactive instead."
-            ),
-        )
-
-    db.delete(fund)
-    db.commit()
-
-    return {"ok": True}
 
 
 @app.get("/api/clients")
@@ -1073,59 +1362,6 @@ def get_clients(
     ]
 
 
-@app.post("/api/admin/clients")
-def create_client(
-    payload: ClientIn,
-    db: Session = Depends(get_db),
-):
-    existing = db.query(Client).filter(Client.name == payload.name).first()
-
-    if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="Client already exists.",
-        )
-
-    client = Client(**payload.model_dump())
-
-    db.add(client)
-    db.commit()
-    db.refresh(client)
-
-    return {
-        "id": client.id,
-        "name": client.name,
-        "active": client.active,
-    }
-
-
-@app.put("/api/admin/clients/{client_id}")
-def update_client(
-    client_id: int,
-    payload: ClientIn,
-    db: Session = Depends(get_db),
-):
-    client = db.get(Client, client_id)
-
-    if not client:
-        raise HTTPException(
-            status_code=404,
-            detail="Client not found.",
-        )
-
-    client.name = payload.name
-    client.active = payload.active
-
-    db.commit()
-    db.refresh(client)
-
-    return {
-        "id": client.id,
-        "name": client.name,
-        "active": client.active,
-    }
-
-
 @app.get("/api/processes")
 def get_processes(
     active_only: bool = False,
@@ -1144,24 +1380,6 @@ def get_processes(
         }
         for process in query.order_by(ProcessMaster.name).all()
     ]
-
-
-@app.post("/api/admin/processes")
-def create_process(
-    payload: ProcessIn,
-    db: Session = Depends(get_db),
-):
-    process = ProcessMaster(**payload.model_dump())
-
-    db.add(process)
-    db.commit()
-    db.refresh(process)
-
-    return {
-        "id": process.id,
-        "name": process.name,
-        "active": process.active,
-    }
 
 
 @app.get("/api/allocation-groups")
@@ -1185,178 +1403,809 @@ def get_allocation_groups(
     ]
 
 
-@app.post("/api/admin/allocation-groups")
-def create_allocation_group(
-    payload: AllocationGroupIn,
-    db: Session = Depends(get_db),
-):
-    group = AllocationGroup(**payload.model_dump())
-
-    db.add(group)
-    db.commit()
-    db.refresh(group)
-
-    return {
-        "id": group.id,
-        "name": group.name,
-        "process_supported": (group.process_supported),
-        "active": group.active,
-    }
-
-
 @app.get("/api/reports/weekly-timesheet")
 def weekly_timesheet_report(
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    employees = (
-        db.query(User)
-        .filter(
-            User.role == "USER",
-            User.active.is_(True),
-        )
-        .order_by(User.name)
-        .all()
-    )
-
+    start_date, end_date = resolve_report_range(start_date, end_date)
+    report_rows = get_period_report_rows(db, start_date, end_date)
     results = []
 
-    for employee in employees:
-        entries = db.query(Entry).filter(Entry.user_id == employee.id).all()
-
-        recorded_hours = round(
-            sum(float(entry.total_hrs) for entry in entries),
-            2,
-        )
-
-        expected_hours = (
-            133
-            if employee.name
-            in {
-                "Manjula",
-                "Govind",
-            }
-            else 147
-        )
-
-        task_summary_rows = (
-            db.query(
-                Task.name,
-                func.sum(Entry.total_hrs),
-            )
-            .join(
-                Entry,
-                Entry.task_id == Task.id,
-            )
-            .filter(Entry.user_id == employee.id)
-            .group_by(Task.name)
-            .order_by(func.sum(Entry.total_hrs).desc())
-            .all()
-        )
-
-        fund_summary_rows = (
-            db.query(
-                Fund.name,
-                func.sum(Entry.total_hrs),
-            )
-            .join(
-                Entry,
-                Entry.fund_id == Fund.id,
-            )
-            .filter(Entry.user_id == employee.id)
-            .group_by(Fund.name)
-            .order_by(func.sum(Entry.total_hrs).desc())
-            .all()
-        )
-
-        allocation_summary_rows = (
-            db.query(
-                AllocationGroup.name,
-                func.sum(Entry.total_hrs),
-            )
-            .join(
-                Entry,
-                Entry.allocation_group_id == AllocationGroup.id,
-            )
-            .filter(Entry.user_id == employee.id)
-            .group_by(AllocationGroup.name)
-            .order_by(func.sum(Entry.total_hrs).desc())
-            .all()
-        )
-
-        utilization = recorded_hours / expected_hours * 100 if expected_hours else 0
+    for row in report_rows:
+        task_hours = defaultdict(float)
+        fund_hours = defaultdict(float)
+        allocation_hours = defaultdict(float)
+        for entry in row["entries"]:
+            task_hours[entry.task.name] += float(entry.total_hrs)
+            if entry.fund_id:
+                fund_hours[entry.fund.name] += float(entry.total_hrs)
+            elif entry.allocation_group_id:
+                allocation_hours[entry.allocation_group.name] += float(entry.total_hrs)
 
         results.append(
             {
-                "employee_id": employee.id,
-                "employee": employee.name,
-                "process": employee.process,
-                "expected_hours": expected_hours,
-                "recorded_hours": recorded_hours,
-                "extra_missing_hours": round(
-                    recorded_hours - expected_hours,
-                    2,
-                ),
-                "utilization": round(
-                    utilization,
-                    2,
-                ),
+                "employee_id": row["employee"].id,
+                "employee": row["employee"].name,
+                "process": row["employee"].process,
+                "start_date": str(start_date),
+                "end_date": str(end_date),
+                "working_days": row["working_days"],
+                "daily_capacity": row["daily_capacity"],
+                "scheduled_capacity": row["scheduled_capacity"],
+                "full_day_leaves": row["full_day_leaves"],
+                "half_day_leaves": row["half_day_leaves"],
+                "leave_hours": row["leave_hours"],
+                "expected_hours": row["available_capacity"],
+                "available_capacity": row["available_capacity"],
+                "recorded_hours": row["recorded_hours"],
+                "extra_missing_hours": row["missing_extra_hours"],
+                "utilization": row["utilization"],
+                "status": row["status"],
                 "task_level": [
-                    {
-                        "name": name,
-                        "hours": round(
-                            float(hours),
-                            2,
-                        ),
-                    }
-                    for name, hours in task_summary_rows
+                    {"name": name, "hours": round(hours, 2)}
+                    for name, hours in sorted(
+                        task_hours.items(), key=lambda item: -item[1]
+                    )
                 ],
                 "fund_level": [
-                    {
-                        "name": name,
-                        "hours": round(
-                            float(hours),
-                            2,
-                        ),
-                    }
-                    for name, hours in fund_summary_rows
+                    {"name": name, "hours": round(hours, 2)}
+                    for name, hours in sorted(
+                        fund_hours.items(), key=lambda item: -item[1]
+                    )
                 ],
                 "allocation_level": [
-                    {
-                        "name": name,
-                        "hours": round(
-                            float(hours),
-                            2,
-                        ),
-                    }
-                    for name, hours in allocation_summary_rows
+                    {"name": name, "hours": round(hours, 2)}
+                    for name, hours in sorted(
+                        allocation_hours.items(), key=lambda item: -item[1]
+                    )
                 ],
-                "details": [entry_to_dict(entry) for entry in entries],
+                "details": [entry_to_dict(entry) for entry in row["entries"]],
             }
         )
 
     return results
 
 
-@app.get("/api/reports/weekly-utilization")
-def weekly_utilization_report(
+@app.get("/api/leaves")
+def get_leaves(
+    user_id: int | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    weekly_rows = weekly_timesheet_report(db)
+    query = db.query(Leave).join(User)
+    if user_id is not None:
+        query = query.filter(Leave.user_id == user_id)
+    if start_date is not None:
+        query = query.filter(Leave.leave_date >= start_date)
+    if end_date is not None:
+        query = query.filter(Leave.leave_date <= end_date)
+    leaves = query.order_by(Leave.leave_date.desc(), User.name).all()
+    return [leave_to_dict(leave) for leave in leaves]
 
+
+@app.post("/api/leaves")
+def create_leave(
+    payload: LeaveIn,
+    db: Session = Depends(get_db),
+):
+    user = (
+        db.query(User)
+        .filter(
+            User.id == payload.user_id,
+            User.role == "USER",
+            User.active.is_(True),
+        )
+        .first()
+    )
+    if user is None:
+        raise HTTPException(status_code=404, detail="Active employee not found.")
+    if payload.leave_date.weekday() >= 5:
+        raise HTTPException(
+            status_code=400,
+            detail="Leave can only be recorded on a weekday.",
+        )
+    if float(payload.hours) not in {3.5, 7.0}:
+        raise HTTPException(
+            status_code=400,
+            detail="Leave duration must be Full Day or Half Day.",
+        )
+
+    existing_leave_hours = float(
+        db.query(func.coalesce(func.sum(Leave.hours), 0))
+        .filter(
+            Leave.user_id == user.id,
+            Leave.leave_date == payload.leave_date,
+        )
+        .scalar()
+        or 0
+    )
+    if existing_leave_hours + float(payload.hours) > DAILY_CAPACITY_HOURS:
+        raise HTTPException(
+            status_code=400,
+            detail="Total leave for one date cannot exceed 7 hours.",
+        )
+
+    existing_work_hours = float(
+        db.query(func.coalesce(func.sum(Entry.total_hrs), 0))
+        .filter(
+            Entry.user_id == user.id,
+            Entry.work_date == payload.leave_date,
+        )
+        .scalar()
+        or 0
+    )
+    daily_capacity = min(
+        float(user.daily_capacity or DAILY_CAPACITY_HOURS),
+        DAILY_CAPACITY_HOURS,
+    )
+    available_work_hours = max(
+        0,
+        daily_capacity - existing_leave_hours - float(payload.hours),
+    )
+    if existing_work_hours > available_work_hours:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Existing working hours exceed the capacity remaining after "
+                "this leave. Correct the timesheet first."
+            ),
+        )
+
+    leave = Leave(
+        user_id=user.id,
+        leave_date=payload.leave_date,
+        hours=float(payload.hours),
+    )
+    db.add(leave)
+    db.commit()
+    db.refresh(leave)
+    return leave_to_dict(leave)
+
+
+@app.delete("/api/leaves/{leave_id}")
+def delete_leave(
+    leave_id: int,
+    db: Session = Depends(get_db),
+):
+    leave = db.get(Leave, leave_id)
+    if leave is None:
+        raise HTTPException(status_code=404, detail="Leave not found.")
+    db.delete(leave)
+    db.commit()
+    return {"ok": True}
+
+def weekday_count(start_date: date, end_date: date) -> int:
+    total_days = (end_date - start_date).days + 1
+    full_weeks, remaining_days = divmod(total_days, 7)
+    remaining_weekdays = sum(
+        (start_date.weekday() + offset) % 7 < 5
+        for offset in range(remaining_days)
+    )
+    return full_weeks * 5 + remaining_weekdays
+
+
+def resolve_report_range(
+    start_date: date | None,
+    end_date: date | None,
+) -> tuple[date, date]:
+    if start_date is None and end_date is None:
+        today = date.today()
+        start_date = today - timedelta(days=today.weekday())
+        end_date = start_date + timedelta(days=4)
+    elif start_date is None or end_date is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide both start_date and end_date.",
+        )
+    if start_date > end_date:
+        raise HTTPException(
+            status_code=400,
+            detail="start_date must be on or before end_date.",
+        )
+    return start_date, end_date
+
+
+def utilization_status(
+    actual_hours: float,
+    utilization: float | None,
+    available_capacity: float,
+    leave_hours: float,
+) -> str:
+    if available_capacity <= 0:
+        if actual_hours > 0:
+            return "ABOVE_CAPACITY"
+        if leave_hours > 0:
+            return "ON_LEAVE"
+        return "BELOW_CAPACITY"
+    if utilization is not None and utilization > 100:
+        return "ABOVE_CAPACITY"
+    if utilization is not None and utilization >= 80:
+        return "ON_TRACK"
+    return "BELOW_CAPACITY"
+
+
+def calculate_period_metrics(
+    employee: User,
+    entries: list[Entry],
+    leaves: list[Leave],
+    start_date: date,
+    end_date: date,
+):
+    working_days = weekday_count(start_date, end_date)
+    daily_capacity = float(employee.daily_capacity or DAILY_CAPACITY_HOURS)
+    scheduled_capacity = working_days * daily_capacity
+    actual_hours = sum(float(entry.total_hrs) for entry in entries)
+    leave_hours = sum(float(leave.hours) for leave in leaves)
+    available_capacity = max(0, scheduled_capacity - leave_hours)
+    utilization = (
+        actual_hours / available_capacity * 100
+        if available_capacity > 0
+        else None
+        if actual_hours > 0
+        else 0
+    )
+    return {
+        "working_days": working_days,
+        "daily_capacity": daily_capacity,
+        "scheduled_capacity": round(scheduled_capacity, 2),
+        "full_day_leaves": sum(
+            1 for leave in leaves if float(leave.hours) == 7.0
+        ),
+        "half_day_leaves": sum(
+            1 for leave in leaves if float(leave.hours) == 3.5
+        ),
+        "leave_hours": round(leave_hours, 2),
+        "available_capacity": round(available_capacity, 2),
+        "recorded_hours": round(actual_hours, 2),
+        "missing_extra_hours": round(actual_hours - available_capacity, 2),
+        "utilization": round(utilization, 2) if utilization is not None else None,
+        "status": utilization_status(
+            actual_hours,
+            utilization,
+            available_capacity,
+            leave_hours,
+        ),
+    }
+
+
+def get_period_report_rows(
+    session: Session,
+    start_date: date,
+    end_date: date,
+    employee_id: int | None = None,
+    process: str | None = None,
+):
+    employee_query = session.query(User).filter(
+        User.role == "USER",
+        User.active.is_(True),
+    )
+    if employee_id is not None:
+        employee_query = employee_query.filter(User.id == employee_id)
+    if process:
+        employee_query = employee_query.filter(User.process == process)
+    employees = employee_query.order_by(User.name).all()
+    employee_ids = [employee.id for employee in employees]
+    if not employee_ids:
+        return []
+
+    entries = (
+        session.query(Entry)
+        .filter(
+            Entry.user_id.in_(employee_ids),
+            Entry.work_date >= start_date,
+            Entry.work_date <= end_date,
+        )
+        .order_by(Entry.user_id, Entry.work_date, Entry.id)
+        .all()
+    )
+    leaves = (
+        session.query(Leave)
+        .filter(
+            Leave.user_id.in_(employee_ids),
+            Leave.leave_date >= start_date,
+            Leave.leave_date <= end_date,
+        )
+        .order_by(Leave.user_id, Leave.leave_date, Leave.id)
+        .all()
+    )
+    entries_by_user = defaultdict(list)
+    leaves_by_user = defaultdict(list)
+    for entry in entries:
+        entries_by_user[entry.user_id].append(entry)
+    for leave in leaves:
+        leaves_by_user[leave.user_id].append(leave)
+
+    working_days = weekday_count(start_date, end_date)
+    rows = []
+    for employee in employees:
+        employee_entries = entries_by_user[employee.id]
+        employee_leaves = leaves_by_user[employee.id]
+        rows.append(
+            {
+                **calculate_period_metrics(
+                    employee,
+                    employee_entries,
+                    employee_leaves,
+                    start_date,
+                    end_date,
+                ),
+                "employee": employee,
+                "entries": employee_entries,
+                "leaves": employee_leaves,
+            }
+        )
+    return rows
+
+
+@app.get("/api/reports/weekly-utilization")
+def weekly_utilization_report(
+    start_date: date | None = None,
+    end_date: date | None = None,
+    employee_id: int | None = None,
+    process: str | None = None,
+    db: Session = Depends(get_db),
+):
+    start_date, end_date = resolve_report_range(start_date, end_date)
     return [
         {
-            "employee_id": row["employee_id"],
-            "employee": row["employee"],
-            "process": row["process"],
-            "available_capacity": (row["expected_hours"]),
-            "actual_hours": (row["recorded_hours"]),
-            "missing_extra_hours": (row["extra_missing_hours"]),
+            "employee_id": row["employee"].id,
+            "employee": row["employee"].name,
+            "process": row["employee"].process,
+            "daily_capacity": row["daily_capacity"],
+            "start_date": str(start_date),
+            "end_date": str(end_date),
+            "working_days": row["working_days"],
+            "scheduled_capacity": row["scheduled_capacity"],
+            "full_day_leaves": row["full_day_leaves"],
+            "half_day_leaves": row["half_day_leaves"],
+            "leave_hours": row["leave_hours"],
+            "available_capacity": row["available_capacity"],
+            "actual_hours": row["recorded_hours"],
+            "missing_extra_hours": row["missing_extra_hours"],
             "utilization": row["utilization"],
-            "status": (
-                "ABOVE_CAPACITY"
-                if row["utilization"] > 100
-                else "ON_TRACK" if row["utilization"] >= 80 else "BELOW_CAPACITY"
-            ),
+            "status": row["status"],
         }
-        for row in weekly_rows
+        for row in get_period_report_rows(
+            db,
+            start_date,
+            end_date,
+            employee_id=employee_id,
+            process=process,
+        )
     ]
+
+
+
+
+
+# -----------------------------------------------------------------------------
+# Full utilization workbook export
+# -----------------------------------------------------------------------------
+
+NAVY = "173B67"
+DARK_NAVY = "102A43"
+TEAL = "0E9F9A"
+LIGHT_TEAL = "DDF4F2"
+LIGHT_BLUE = "EAF1F8"
+WHITE = "FFFFFF"
+GREEN = "D9EAD3"
+AMBER = "FCE5CD"
+PURPLE = "E4D9F5"
+RED = "F4CCCC"
+GREY = "E7ECF2"
+THIN_GREY = Side(style="thin", color="D9E2EC")
+
+
+def safe_sheet_title(value: str, used: set[str]) -> str:
+    title = re.sub(r"[\\/*?:\[\]]", "-", value or "Employee").strip() or "Employee"
+    title = title[:31]
+    base = title
+    counter = 2
+    while title.lower() in used:
+        suffix = f" {counter}"
+        title = f"{base[:31-len(suffix)]}{suffix}"
+        counter += 1
+    used.add(title.lower())
+    return title
+
+
+def style_title(ws, title: str, subtitle: str, end_column: int):
+    ws.sheet_view.showGridLines = False
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=end_column)
+    cell = ws.cell(1, 1, title)
+    cell.fill = PatternFill("solid", fgColor=NAVY)
+    cell.font = Font(color=WHITE, bold=True, size=16)
+    cell.alignment = Alignment(vertical="center")
+    ws.row_dimensions[1].height = 28
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=end_column)
+    sub = ws.cell(2, 1, subtitle)
+    sub.fill = PatternFill("solid", fgColor=LIGHT_BLUE)
+    sub.font = Font(color=DARK_NAVY, italic=True, size=10)
+    sub.alignment = Alignment(vertical="center")
+
+
+def style_header(ws, row: int, start_column: int, end_column: int, fill: str = TEAL):
+    for col in range(start_column, end_column + 1):
+        cell = ws.cell(row, col)
+        cell.fill = PatternFill("solid", fgColor=fill)
+        cell.font = Font(color=WHITE, bold=True)
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = Border(bottom=THIN_GREY)
+    ws.row_dimensions[row].height = 28
+
+
+def style_section(ws, row: int, title: str, end_column: int):
+    ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=end_column)
+    cell = ws.cell(row, 1, title)
+    cell.fill = PatternFill("solid", fgColor=NAVY)
+    cell.font = Font(color=WHITE, bold=True, size=11)
+    cell.alignment = Alignment(vertical="center")
+
+
+def autosize(ws, minimum: int = 10, maximum: int = 48):
+    for column_cells in ws.columns:
+        letter = get_column_letter(column_cells[0].column)
+        width = minimum
+        for cell in column_cells:
+            if cell.value is not None:
+                width = max(width, min(maximum, len(str(cell.value)) + 2))
+        ws.column_dimensions[letter].width = width
+
+
+def add_table(ws, start_row: int, end_row: int, end_column: int, name: str):
+    if end_row <= start_row:
+        return
+    reference = f"A{start_row}:{get_column_letter(end_column)}{end_row}"
+    table = Table(displayName=re.sub(r"[^A-Za-z0-9_]", "_", name)[:250], ref=reference)
+    table.tableStyleInfo = TableStyleInfo(
+        name="TableStyleMedium2",
+        showFirstColumn=False,
+        showLastColumn=False,
+        showRowStripes=True,
+        showColumnStripes=False,
+    )
+    ws.add_table(table)
+
+
+def status_fill(status: str) -> PatternFill:
+    color = {
+        "ON_TRACK": GREEN,
+        "BELOW_CAPACITY": AMBER,
+        "ABOVE_CAPACITY": PURPLE,
+        "ON_LEAVE": LIGHT_BLUE,
+    }.get(status, RED)
+    return PatternFill("solid", fgColor=color)
+
+
+def build_full_utilization_workbook(
+    db: Session,
+    start_date: date,
+    end_date: date,
+    employee_id: int | None = None,
+    process: str | None = None,
+):
+    start_date, end_date = resolve_report_range(start_date, end_date)
+    report_rows = get_period_report_rows(
+        db,
+        start_date,
+        end_date,
+        employee_id=employee_id,
+        process=process,
+    )
+    if not report_rows:
+        raise HTTPException(status_code=404, detail="No active employees found for export.")
+
+    entries_by_user = defaultdict(list)
+    leaves_by_user = defaultdict(list)
+    for report_row in report_rows:
+        employee_id_for_row = report_row["employee"].id
+        entries_by_user[employee_id_for_row] = report_row["entries"]
+        leaves_by_user[employee_id_for_row] = report_row["leaves"]
+    employees = [report_row["employee"] for report_row in report_rows]
+    entries = [
+        entry
+        for employee_entries in entries_by_user.values()
+        for entry in employee_entries
+    ]
+    leaves = [
+        leave
+        for employee_leaves in leaves_by_user.values()
+        for leave in employee_leaves
+    ]
+    summaries = []
+    for report_row in report_rows:
+        employee_entries = report_row["entries"]
+        actual = report_row["recorded_hours"]
+        fund_hours = round(
+            sum(
+                float(entry.total_hrs)
+                for entry in employee_entries
+                if entry.fund_id
+            ),
+            2,
+        )
+        allocation_hours = round(
+            sum(
+                float(entry.total_hrs)
+                for entry in employee_entries
+                if not entry.fund_id and entry.allocation_group_id
+            ),
+            2,
+        )
+        general_hours = round(actual - fund_hours - allocation_hours, 2)
+        summaries.append(
+            {
+                **report_row,
+                "scheduled": report_row["scheduled_capacity"],
+                "full_days": report_row["full_day_leaves"],
+                "half_days": report_row["half_day_leaves"],
+                "available": report_row["available_capacity"],
+                "actual": actual,
+                "missing_extra": report_row["missing_extra_hours"],
+                "fund_hours": fund_hours,
+                "allocation_hours": allocation_hours,
+                "general_hours": general_hours,
+            }
+        )
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    report_range = f"{start_date.strftime('%d-%b-%Y')} to {end_date.strftime('%d-%b-%Y')}"
+
+    # 1. Consolidated detailed entries
+    ws = wb.create_sheet("TIMESHEETS")
+    detail_headers = [
+        "Employee", "Date", "Total Hrs", "Type", "Fund / Allocation Group",
+        "Fund Code", "Task", "Client Name", "Comments", "Process Supported",
+    ]
+    style_title(ws, "CONSOLIDATED TIMESHEETS", report_range, len(detail_headers))
+    for col, value in enumerate(detail_headers, 1): ws.cell(4, col, value)
+    style_header(ws, 4, 1, len(detail_headers))
+    row = 5
+    for entry in entries:
+        allocation_name = entry.fund.name if entry.fund else entry.allocation_group.name if entry.allocation_group else "General"
+        values = [
+            entry.user.name, entry.work_date, float(entry.total_hrs), entry.work_type,
+            allocation_name, entry.fund.code if entry.fund else "-", entry.task.name,
+            entry.client.name if entry.client else "", entry.comments or "", entry.process_supported,
+        ]
+        for col, value in enumerate(values, 1): ws.cell(row, col, value)
+        ws.cell(row, 2).number_format = "dd-mmm-yyyy"
+        ws.cell(row, 3).number_format = "0.00"
+        row += 1
+    add_table(ws, 4, row - 1, len(detail_headers), "ConsolidatedTimesheets")
+    ws.freeze_panes = "A5"; ws.auto_filter.ref = f"A4:J{max(4,row-1)}"; autosize(ws)
+
+    # 2. Monthly / selected period summary
+    ws = wb.create_sheet("Monthly Summary")
+    summary_headers = [
+        "Employee", "Process", "Report Start", "Report End", "Working Days",
+        "Daily Capacity", "Scheduled Hours", "Full-Day Leaves", "Half-Day Leaves",
+        "Leave Hours", "Available Capacity", "Recorded Hours", "Missing / Extra Hours",
+        "Utilized Capacity %", "Fund Hours", "Allocation Group Hours", "General Activity Hours", "Status",
+    ]
+    style_title(ws, "UTILIZATION SUMMARY", report_range, len(summary_headers))
+    for col, value in enumerate(summary_headers, 1): ws.cell(4, col, value)
+    style_header(ws, 4, 1, len(summary_headers))
+    row = 5
+    for item in summaries:
+        values = [
+            item["employee"].name, item["employee"].process, start_date, end_date,
+            item["working_days"], item["daily_capacity"], item["scheduled"], item["full_days"],
+            item["half_days"], item["leave_hours"], item["available"], item["actual"],
+            item["missing_extra"],
+            item["utilization"] / 100 if item["utilization"] is not None else None,
+            item["fund_hours"],
+            item["allocation_hours"], item["general_hours"], item["status"],
+        ]
+        for col, value in enumerate(values, 1): ws.cell(row, col, value)
+        for col in [3,4]: ws.cell(row,col).number_format="dd-mmm-yyyy"
+        for col in [6,7,10,11,12,13,15,16,17]: ws.cell(row,col).number_format="0.00"
+        ws.cell(row,14).number_format="0.00%"; ws.cell(row,18).fill=status_fill(item["status"])
+        row += 1
+    add_table(ws, 4, row - 1, len(summary_headers), "UtilizationSummary")
+    ws.freeze_panes="A5"; autosize(ws)
+
+    # 3. Weekly summary, grouped by each calendar week intersecting the range.
+    ws = wb.create_sheet("Weekly Summary")
+    weekly_headers = [
+        "Week Start",
+        "Week End",
+        "Employee",
+        "Process",
+        "Scheduled Capacity",
+        "Leave Hours",
+        "Available Capacity",
+        "Recorded Hours",
+        "Missing / Extra Hours",
+        "Utilization %",
+        "Status",
+    ]
+    style_title(ws, "WEEKLY UTILIZATION SUMMARY", report_range, len(weekly_headers))
+    for col, value in enumerate(weekly_headers, 1):
+        ws.cell(4, col, value)
+    style_header(ws, 4, 1, len(weekly_headers))
+    row = 5
+    week_start = start_date - timedelta(days=start_date.weekday())
+    while week_start <= end_date:
+        period_start = max(start_date, week_start)
+        period_end = min(end_date, week_start + timedelta(days=6))
+        for item in summaries:
+            weekly_entries = [
+                entry
+                for entry in item["entries"]
+                if period_start <= entry.work_date <= period_end
+            ]
+            weekly_leaves = [
+                leave
+                for leave in item["leaves"]
+                if period_start <= leave.leave_date <= period_end
+            ]
+            weekly_metrics = calculate_period_metrics(
+                item["employee"],
+                weekly_entries,
+                weekly_leaves,
+                period_start,
+                period_end,
+            )
+            values = [
+                week_start,
+                week_start + timedelta(days=4),
+                item["employee"].name,
+                item["employee"].process,
+                weekly_metrics["scheduled_capacity"],
+                weekly_metrics["leave_hours"],
+                weekly_metrics["available_capacity"],
+                weekly_metrics["recorded_hours"],
+                weekly_metrics["missing_extra_hours"],
+                weekly_metrics["utilization"] / 100
+                if weekly_metrics["utilization"] is not None
+                else None,
+                weekly_metrics["status"],
+            ]
+            for col, value in enumerate(values, 1):
+                ws.cell(row, col, value)
+            ws.cell(row, 1).number_format = ws.cell(row, 2).number_format = (
+                "dd-mmm-yyyy"
+            )
+            for col in range(5, 10):
+                ws.cell(row, col).number_format = "0.00"
+            ws.cell(row, 10).number_format = "0.00%"
+            ws.cell(row, 11).fill = status_fill(weekly_metrics["status"])
+            row += 1
+        week_start += timedelta(days=7)
+    add_table(ws, 4, row - 1, len(weekly_headers), "WeeklySummary")
+    ws.freeze_panes = "A5"
+    autosize(ws)
+
+    # 4-6. Aggregations
+    employee_total = {item["employee"].id: item["actual"] for item in summaries}
+    aggregations = [
+        ("Task Level View", lambda e: e.task.name, ["Employee","Process","Task","Hours","% of Employee Hours"]),
+        ("Fund Level View", lambda e: e.fund.name if e.fund else None, ["Employee","Fund ID","Fund Name","Fund Type","Process","Hours","% of Employee Hours"]),
+        (
+            "Allocation Group View",
+            lambda e: e.allocation_group.name
+            if not e.fund_id and e.allocation_group
+            else None,
+            ["Employee", "Allocation Group", "Process", "Task", "Hours", "% of Employee Hours"],
+        ),
+    ]
+    for sheet_name, key_func, headers in aggregations:
+        ws=wb.create_sheet(sheet_name);style_title(ws,sheet_name.upper(),report_range,len(headers))
+        for col,value in enumerate(headers,1):ws.cell(4,col,value)
+        style_header(ws,4,1,len(headers));row=5;grouped=defaultdict(float);meta={}
+        for entry in entries:
+            key=key_func(entry)
+            if not key:continue
+            if sheet_name=="Task Level View":group=(entry.user_id,key);meta[group]=[entry.user.name,entry.process_supported,key]
+            elif sheet_name=="Fund Level View":group=(entry.user_id,entry.fund_id);meta[group]=[entry.user.name,entry.fund.code,entry.fund.name,entry.fund.fund_type,entry.process_supported]
+            else:group=(entry.user_id,entry.allocation_group_id,entry.task_id);meta[group]=[entry.user.name,entry.allocation_group.name,entry.process_supported,entry.task.name]
+            grouped[group]+=float(entry.total_hrs)
+        for group,hours in sorted(grouped.items(),key=lambda x:(meta[x[0]][0],-x[1])):
+            employee_id=group[0];pct=hours/employee_total.get(employee_id,1) if employee_total.get(employee_id,0) else 0
+            vals=meta[group]+[round(hours,2),pct]
+            for col,value in enumerate(vals,1):ws.cell(row,col,value)
+            ws.cell(row,len(headers)-1).number_format="0.00";ws.cell(row,len(headers)).number_format="0.00%";row+=1
+        add_table(ws,4,row-1,len(headers),re.sub(r"\W","",sheet_name));ws.freeze_panes="A5";autosize(ws)
+
+    # 7. Leave details
+    ws=wb.create_sheet("Leave Details");leave_headers=["Employee","Leave Date","Leave Duration","Capacity Reduction","Week Start","Week End"]
+    style_title(ws,"LEAVE DETAILS",report_range,len(leave_headers))
+    for col,value in enumerate(leave_headers,1):ws.cell(4,col,value)
+    style_header(ws,4,1,len(leave_headers));row=5
+    for leave in leaves:
+        leave_week_start = leave.leave_date - timedelta(days=leave.leave_date.weekday())
+        leave_week_end = leave_week_start + timedelta(days=4)
+        vals=[leave.user.name,leave.leave_date,"Full Day" if float(leave.hours)==7 else "Half Day",float(leave.hours),leave_week_start,leave_week_end]
+        for col,value in enumerate(vals,1):ws.cell(row,col,value)
+        ws.cell(row,2).number_format=ws.cell(row,5).number_format=ws.cell(row,6).number_format="dd-mmm-yyyy";ws.cell(row,4).number_format="0.00";row+=1
+    add_table(ws,4,row-1,len(leave_headers),"LeaveDetails");ws.freeze_panes="A5";autosize(ws)
+
+    # 8. Definitions
+    ws=wb.create_sheet("Descriptions");headers=["Term","Definition"]
+    style_title(ws,"REPORT DEFINITIONS",report_range,2)
+    for col,value in enumerate(headers,1):ws.cell(4,col,value)
+    style_header(ws,4,1,2)
+    descriptions=[
+        ("Scheduled Capacity","Weekdays in the selected period multiplied by the employee's daily capacity."),
+        ("Leave Hours","Full Day = 7 hours; Half Day = 3.5 hours. Leave does not count as recorded work."),
+        ("Available Capacity","Scheduled Capacity minus Leave Hours."),
+        ("Recorded Hours","Sum of detailed working-hour entries."),
+        ("Missing / Extra Hours","Recorded Hours minus Available Capacity."),
+        ("Utilized Capacity %","Recorded Hours divided by Available Capacity."),
+        ("Fund","A real fund maintained by Admin and identified by a unique Fund Code."),
+        ("Allocation Group","A shared allocation category such as Allocate to All Funds."),
+        ("General Activity","Work not assigned to a specific fund or allocation group."),
+        ("Full-Day Leave","Reduces available capacity by 7 hours; no work hours should be entered."),
+        ("Half-Day Leave","Reduces available capacity by 3.5 hours; only actual remaining work is entered."),
+    ]
+    for row,(term,definition) in enumerate(descriptions,5):ws.cell(row,1,term);ws.cell(row,2,definition)
+    add_table(ws,4,4+len(descriptions),2,"DescriptionsTable");ws.column_dimensions["A"].width=28;ws.column_dimensions["B"].width=95
+
+    # 9. Individual employee sheets
+    used={ws.title.lower() for ws in wb.worksheets}
+    for item in summaries:
+        employee=item["employee"];ws=wb.create_sheet(safe_sheet_title(employee.name,used))
+        style_title(ws,f"{employee.name.upper()} - UTILIZATION TRACKER",report_range,10)
+        summary_pairs=[
+            ("Employee",employee.name),("Process",employee.process),("Report Start",start_date),("Report End",end_date),
+            ("Working Days",item["working_days"]),("Scheduled Capacity",item["scheduled"]),("Full-Day Leaves",item["full_days"]),
+            ("Half-Day Leaves",item["half_days"]),("Leave Hours",item["leave_hours"]),("Available Capacity",item["available"]),
+            ("Recorded Hours",item["actual"]),("Missing / Extra Hours",item["missing_extra"]),("Utilization %",item["utilization"]/100 if item["utilization"] is not None else None),("Status",item["status"]),
+        ]
+        for index,(label,value) in enumerate(summary_pairs):
+            row=4+(index//2);col=1+(index%2)*3
+            ws.cell(row,col,label).fill=PatternFill("solid",fgColor=LIGHT_TEAL);ws.cell(row,col).font=Font(bold=True,color=DARK_NAVY)
+            ws.cell(row,col+1,value)
+        ws["B5"].number_format=ws["E5"].number_format="dd-mmm-yyyy";ws["B10"].number_format="0.00%";ws["E10"].fill=status_fill(item["status"])
+        detail_start=13;style_section(ws,detail_start,"DETAILED TIMESHEET",10)
+        for col,value in enumerate(detail_headers[1:],1):ws.cell(detail_start+1,col,value)
+        style_header(ws,detail_start+1,1,9);row=detail_start+2
+        for entry in entries_by_user[employee.id]:
+            allocation_name=entry.fund.name if entry.fund else entry.allocation_group.name if entry.allocation_group else "General"
+            vals=[entry.work_date,float(entry.total_hrs),entry.work_type,allocation_name,entry.fund.code if entry.fund else "-",entry.task.name,entry.client.name if entry.client else "",entry.comments or "",entry.process_supported]
+            for col,value in enumerate(vals,1):ws.cell(row,col,value)
+            ws.cell(row,1).number_format="dd-mmm-yyyy";ws.cell(row,2).number_format="0.00";row+=1
+        add_table(ws,detail_start+1,row-1,9,f"Details_{employee.id}")
+        task_start=row+2;style_section(ws,task_start,"TASK SUMMARY",3);ws.cell(task_start+1,1,"Task");ws.cell(task_start+1,2,"Hours");ws.cell(task_start+1,3,"Percentage");style_header(ws,task_start+1,1,3)
+        task_totals=defaultdict(float)
+        for entry in entries_by_user[employee.id]:task_totals[entry.task.name]+=float(entry.total_hrs)
+        row=task_start+2
+        for name,hours in sorted(task_totals.items(),key=lambda x:-x[1]):ws.cell(row,1,name);ws.cell(row,2,round(hours,2));ws.cell(row,3,hours/item["actual"] if item["actual"] else 0);ws.cell(row,2).number_format="0.00";ws.cell(row,3).number_format="0.00%";row+=1
+        fund_start=row+2;style_section(ws,fund_start,"FUND / ALLOCATION SUMMARY",3);ws.cell(fund_start+1,1,"Fund / Allocation Group");ws.cell(fund_start+1,2,"Hours");ws.cell(fund_start+1,3,"Percentage");style_header(ws,fund_start+1,1,3)
+        allocation_totals=defaultdict(float)
+        for entry in entries_by_user[employee.id]:
+            name=entry.fund.name if entry.fund else entry.allocation_group.name if entry.allocation_group else "General";allocation_totals[name]+=float(entry.total_hrs)
+        row=fund_start+2
+        for name,hours in sorted(allocation_totals.items(),key=lambda x:-x[1]):ws.cell(row,1,name);ws.cell(row,2,round(hours,2));ws.cell(row,3,hours/item["actual"] if item["actual"] else 0);ws.cell(row,2).number_format="0.00";ws.cell(row,3).number_format="0.00%";row+=1
+        ws.freeze_panes="A15";autosize(ws)
+
+    output=BytesIO();wb.save(output);output.seek(0)
+    return output
+
+
+@app.get("/api/reports/weekly-utilization/export")
+def export_full_utilization_workbook(
+    start_date: date,
+    end_date: date,
+    employee_id: int | None = None,
+    process: str | None = None,
+    db: Session = Depends(get_db),
+):
+    output = build_full_utilization_workbook(
+        db=db,
+        start_date=start_date,
+        end_date=end_date,
+        employee_id=employee_id,
+        process=process,
+    )
+    filename = f"Weekly Utilization Tracker_{end_date.strftime('%b-%d-%Y')}.xlsx"
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

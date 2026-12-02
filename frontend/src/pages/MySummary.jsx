@@ -15,7 +15,12 @@ export function MySummary({ user, rows }) {
           ["Expected", row.expected_hours],
           ["Recorded", row.recorded_hours],
           ["Extra / Missing", row.extra_missing_hours],
-          ["Utilization", `${row.utilization}%`],
+          [
+            "Utilization",
+            row.utilization === null
+              ? "N/A"
+              : `${Number(row.utilization).toFixed(2)}%`,
+          ],
         ]}
       />
       <Grid container spacing={3}>

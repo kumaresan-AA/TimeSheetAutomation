@@ -58,6 +58,10 @@ export function EntryDialog({
     activeTasks.find((item) => item.id === Number(form.task_id)) || null;
   const selectedClient =
     activeClients.find((item) => item.id === Number(form.client_id)) || null;
+  const selectedProcess =
+    activeProcesses.find(
+      (item) => item.name === form.process_supported,
+    ) || null;
 
   async function save() {
     setError("");
@@ -119,7 +123,13 @@ export function EntryDialog({
               type="number"
               label="Total Hrs"
               value={form.total_hrs}
-              slotProps={{ htmlInput: { min: 0.01, max: 24, step: 0.25 } }}
+              slotProps={{
+                htmlInput: {
+                  min: 0.01,
+                  max: Number(user.daily_capacity) || 7,
+                  step: 0.25,
+                },
+              }}
               onChange={(e) => setForm({ ...form, total_hrs: e.target.value })}
             />
           </Grid>
@@ -232,21 +242,25 @@ export function EntryDialog({
             <TextField fullWidth disabled label="Type" value={form.work_type} />
           </Grid>
           <Grid size={{ xs: 12, md: 4 }}>
-            <TextField
-              select
-              fullWidth
-              label="Process Supported"
-              value={form.process_supported}
-              onChange={(e) =>
-                setForm({ ...form, process_supported: e.target.value })
+            <Autocomplete
+              options={activeProcesses}
+              value={selectedProcess}
+              getOptionLabel={(item) => item.name}
+              isOptionEqualToValue={(a, b) => a.id === b.id}
+              onChange={(_, process) =>
+                setForm({
+                  ...form,
+                  process_supported: process?.name || "",
+                })
               }
-            >
-              {activeProcesses.map((item) => (
-                <MenuItem key={item.id} value={item.name}>
-                  {item.name}
-                </MenuItem>
-              ))}
-            </TextField>
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  label="Process Supported"
+                  required
+                />
+              )}
+            />
           </Grid>
           <Grid size={{ xs: 12 }}>
             <TextField
