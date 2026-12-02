@@ -966,3 +966,363 @@ textarea {
     font-size: 11px;
   }
 }
+
+:root {
+  color: #111;
+  background: #ededed;
+}
+
+body {
+  background: #ededed;
+}
+
+.portal-shell {
+  --sidebar-width: 220px;
+  color: #111;
+  background: #f6f6f6;
+}
+
+.sidebar {
+  padding: 18px 12px 14px;
+  background: #fff;
+  border-right: 1px solid #111;
+  box-shadow: none;
+}
+
+.sidebar-brand {
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 8px 18px;
+}
+
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  color: #111;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.brand-mark .MuiSvgIcon-root {
+  font-size: 27px;
+}
+
+.brand-name {
+  color: #111;
+  font-size: 16px !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.55px !important;
+}
+
+.brand-caption,
+.sidebar-label {
+  display: none;
+}
+
+.sidebar-navigation {
+  gap: 4px;
+}
+
+.portal-shell .nav-link {
+  min-height: 42px;
+  padding: 0 11px;
+  color: #686868;
+  border-radius: 10px;
+  font-weight: 550;
+}
+
+.portal-shell .nav-link .MuiButton-startIcon {
+  color: #777;
+}
+
+.portal-shell .nav-link:hover {
+  color: #111;
+  background: #f0f0f0;
+  transform: none;
+}
+
+.portal-shell .nav-link.selected {
+  color: #fff;
+  background: #111;
+  font-weight: 700;
+}
+
+.portal-shell .nav-link.selected .MuiButton-startIcon {
+  color: #fff;
+}
+
+.role-note {
+  color: #176f70 !important;
+  background: #e8f7f6 !important;
+  border-color: #bce7e5;
+  border-radius: 11px !important;
+}
+
+.portal-topbar {
+  min-height: 62px;
+  padding: 0 24px;
+  background: #fff;
+  border-bottom: 1px solid #111;
+  backdrop-filter: none;
+}
+
+.breadcrumb-parent,
+.breadcrumb-divider {
+  color: #777;
+}
+
+.breadcrumb-current {
+  color: #111;
+}
+
+.topbar-date {
+  padding: 7px 10px;
+  color: #333;
+  background: #f5f5f5;
+  border-color: #dedede;
+  border-radius: 999px;
+}
+
+.topbar-date .MuiSvgIcon-root {
+  color: #555;
+}
+
+.profile-avatar,
+.topbar-avatar {
+  color: #111 !important;
+  background: #e4e4e4 !important;
+}
+
+.portal-main {
+  padding: 25px 24px 44px;
+  background: #f6f6f6;
+}
+
+.page-eyebrow,
+.summary-card-eyebrow {
+  color: #555;
+  letter-spacing: 1px !important;
+}
+
+.page-title {
+  color: #111;
+  font-weight: 750 !important;
+}
+
+.page-subtitle {
+  color: #6f6f6f;
+}
+
+.portal-shell .MuiButton-contained,
+.portal-dialog .MuiButton-contained {
+  color: #fff;
+  background: #111;
+  box-shadow: none;
+}
+
+.portal-shell .MuiButton-contained:hover,
+.portal-dialog .MuiButton-contained:hover {
+  background: #333;
+  box-shadow: none;
+}
+
+.portal-shell .MuiButton-outlined,
+.portal-dialog .MuiButton-outlined {
+  color: #222;
+  background: #fff;
+  border-color: #bdbdbd;
+}
+
+.portal-shell .MuiButton-outlined:hover,
+.portal-dialog .MuiButton-outlined:hover {
+  background: #f1f1f1;
+  border-color: #777;
+}
+
+.portal-shell .MuiCard-root {
+  border: 1px solid #222;
+  border-radius: 13px !important;
+  box-shadow: none !important;
+}
+
+.portal-shell .MuiCardContent-root {
+  padding: 19px !important;
+}
+
+.portal-shell .MuiCardContent-root:last-child {
+  padding-bottom: 19px !important;
+}
+
+.metrics-grid {
+  margin-bottom: 18px !important;
+}
+
+.metric-card {
+  min-height: 92px;
+  border: 0 !important;
+  border-radius: 13px !important;
+}
+
+.portal-shell .metrics-grid > .MuiGrid-root:nth-of-type(4n + 1) .metric-card {
+  color: #071c39;
+  background: #5793e9;
+}
+
+.portal-shell .metrics-grid > .MuiGrid-root:nth-of-type(4n + 2) .metric-card {
+  color: #342600;
+  background: #ffc649;
+}
+
+.portal-shell .metrics-grid > .MuiGrid-root:nth-of-type(4n + 3) .metric-card {
+  color: #073637;
+  background: #55bec0;
+}
+
+.portal-shell .metrics-grid > .MuiGrid-root:nth-of-type(4n) .metric-card {
+  color: #3b130d;
+  background: #f1715c;
+}
+
+.portal-shell .metric-content {
+  padding: 15px 17px !important;
+}
+
+.metric-label {
+  color: inherit;
+  opacity: 0.72;
+  font-size: 10px !important;
+}
+
+.metric-icon {
+  display: none;
+}
+
+.metric-value {
+  margin-top: 6px !important;
+  color: inherit;
+  font-size: clamp(20px, 1.8vw, 26px) !important;
+  letter-spacing: -0.45px !important;
+}
+
+.portal-shell .data-table-container,
+.page-table-container {
+  border-color: #c9c9c9;
+  border-radius: 9px;
+}
+
+.portal-shell .MuiTableHead-root,
+.portal-shell .MuiTableCell-head {
+  background: #f4f4f4 !important;
+}
+
+.portal-shell .MuiTableCell-head {
+  height: 42px;
+  color: #252525 !important;
+  border-bottom-color: #d3d3d3 !important;
+  font-size: 10px !important;
+  letter-spacing: 0.15px !important;
+  text-transform: none;
+}
+
+.portal-shell .MuiTableCell-root {
+  padding: 11px 13px !important;
+  color: #444;
+  border-color: #e2e2e2 !important;
+}
+
+.portal-shell .MuiTableBody-root .MuiTableRow-root:hover {
+  background: #f7fafa;
+}
+
+.portal-shell .table-primary {
+  color: #171717;
+}
+
+.portal-shell .table-hours {
+  color: #171717;
+}
+
+.portal-shell .process-chip,
+.portal-shell .work-type-chip {
+  color: #454545;
+  background: #f1f1f1;
+  border-color: #dedede;
+}
+
+.portal-shell .MuiOutlinedInput-root {
+  color: #222;
+  border-radius: 8px;
+}
+
+.portal-shell .MuiOutlinedInput-notchedOutline {
+  border-color: #bdbdbd;
+}
+
+.portal-shell .Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: #111 !important;
+}
+
+.portal-shell :is(button, a, input, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #157b85;
+  outline-offset: 2px;
+}
+
+@media (max-width: 1100px) {
+  .portal-shell {
+    --sidebar-width: 205px;
+  }
+
+  .portal-main {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+}
+
+@media (max-width: 760px) {
+  .portal-topbar {
+    min-height: 62px;
+    border-bottom-color: #d0d0d0;
+  }
+
+  .portal-main {
+    padding: 20px 14px 34px;
+  }
+
+  .portal-shell .MuiCardContent-root,
+  .portal-shell .MuiCardContent-root:last-child {
+    padding: 15px !important;
+  }
+
+  .portal-shell .metric-content {
+    padding: 13px !important;
+  }
+
+  .metric-card {
+    min-height: 82px;
+  }
+
+  .metric-value {
+    font-size: 21px !important;
+  }
+
+  .page-header {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .portal-main {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .portal-shell .MuiCardContent-root,
+  .portal-shell .MuiCardContent-root:last-child {
+    padding: 12px !important;
+  }
+
+  .portal-shell .metric-content {
+    padding: 11px !important;
+  }
+}

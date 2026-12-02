@@ -201,7 +201,7 @@ export function Portal({ user, logout }) {
             <AccessTimeRounded />
           </Box>
           <Box>
-            <Typography className="brand-name">TimeTrack</Typography>
+            <Typography className="brand-name">LOCKWORK</Typography>
             <Typography className="brand-caption">WORKSPACE</Typography>
           </Box>
           <IconButton

@@ -395,13 +395,13 @@ export function Timesheet({
               md: "row",
             }}
             spacing={2}
-            alignItems={{
-              xs: "stretch",
-              md: "center",
+            sx={{
+              alignItems: {
+                xs: "stretch",
+                md: "center",
+              },
+              justifyContent: "space-between",
             }}
-            justifyContent={
-              "space-between"
-            }
           >
             <Stack
               direction={{
@@ -409,8 +409,10 @@ export function Timesheet({
                 sm: "row",
               }}
               spacing={2}
-              alignItems={{
-                sm: "center",
+              sx={{
+                alignItems: {
+                  sm: "center",
+                },
               }}
             >
               <TextField

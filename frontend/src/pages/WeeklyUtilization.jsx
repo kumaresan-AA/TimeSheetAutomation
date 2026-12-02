@@ -190,7 +190,7 @@ export function WeeklyUtilization({
             <Stack
               direction={{ xs: "column", lg: "row" }}
               spacing={2}
-              alignItems={{ xs: "stretch", sm: "center" }}
+              sx={{ alignItems: { xs: "stretch", sm: "center" } }}
             >
               <TextField
                 type="date"

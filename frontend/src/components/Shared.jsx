@@ -45,7 +45,7 @@ function BoxedTitle({ title, subtitle }) {
 export const Metrics = ({ items }) => (
   <Grid container spacing={2} className="metrics-grid">
     {items.map(([label, value]) => (
-      <Grid key={label} size={{ xs: 12, sm: 6, md: 3 }}>
+      <Grid key={label} size={{ xs: 6, sm: 6, md: 3 }}>
         <Card className="metric-card">
           <CardContent className="metric-content">
             <Box className="metric-topline">
