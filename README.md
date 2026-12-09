@@ -44,6 +44,35 @@ npm run dev
 ```
 Open http://localhost:5173. API docs: http://localhost:8000/docs.
 
+## Frontend and backend URLs
+
+The defaults keep local development working without environment files: the
+frontend calls `/api`, and Vite proxies it to `http://127.0.0.1:8000`. Copy
+`frontend\.env.example` to `frontend\.env.development.local` to customize:
+
+- `VITE_API_BASE_URL`: the browser-facing API base, including `/api`. Use
+  `/api` for a same-origin reverse proxy, or for example
+  `https://api.example.com/api` to call a separately hosted backend directly.
+- `VITE_DEV_PROXY_TARGET`: the backend origin used by Vite's development
+  proxy, for example `http://127.0.0.1:8000`. It is only used when the browser
+  calls `/api` through the Vite development server.
+
+For production, create `frontend\.env.production.local` with the appropriate
+`VITE_API_BASE_URL`, then run `npm run build`. Vite embeds `VITE_` variables
+at build time: rebuild after changing them, and never put secrets in them.
+When using `/api` in production, configure the production web server or
+reverse proxy to forward `/api` requests to FastAPI; Vite's proxy is
+development-only.
+
+For a separately hosted frontend, set `TIMESHEET_CORS_ORIGINS` on the backend
+to a comma-separated list of exact frontend origins, including scheme and
+port when applicable, but no paths or trailing slashes. The default permits
+localhost and 127.0.0.1 on ports 5173 and 5174. For example, copy
+`backend\.env.example` to `backend\.env`, edit it, and start from the backend
+directory with `uvicorn app.main:app --reload --port 8000 --env-file .env`.
+Alternatively, set the variable in the deployment environment. Restart the
+backend after changing it. Local `.env` files are ignored by Git.
+
 The user entry form mirrors Timesheet_Manjula.xlsx: Date, Total Hrs, Type, Fund or Allocation Group, Task, Client Name, Comments, and Process Supported. Manager is read-only. Admin maintains real Funds, Tasks, Clients, Processes, Allocation Groups, and Users. Referenced master records can be deactivated but not deleted.
 
 Users can bulk import `.xlsx` or `.xls` workbooks from My Timesheet. The importer finds the worksheet with the timesheet headers, skips blank and daily-total rows, previews entries, and validates them against active master data before importing. The Download Template button provides a workbook with the same columns.

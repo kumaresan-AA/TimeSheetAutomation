@@ -532,14 +532,23 @@ class MasterIn(BaseModel):
 
 
 app = FastAPI(title="Timesheet POC v2")
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "TIMESHEET_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:5174,http://127.0.0.1:5174",
+    ).split(",")
+    if origin.strip()
+]
+if not cors_origins:
+    raise ValueError("TIMESHEET_CORS_ORIGINS must contain at least one origin.")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
     allow_credentials=False,
 )
 

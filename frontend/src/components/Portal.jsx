@@ -128,7 +128,7 @@ export function Portal({ user, logout }) {
               Application data could not be loaded
             </Typography>
             <Typography color="text.secondary" my={2}>
-              Confirm FastAPI is running at http://127.0.0.1:8000.
+              Confirm the configured API server is running and accessible.
             </Typography>
             <Stack direction="row" spacing={2}>
               <Button variant="contained" onClick={load}>

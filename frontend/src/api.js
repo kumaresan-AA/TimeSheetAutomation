@@ -4,8 +4,13 @@ export const ACCESS_TOKEN_KEY = "timesheet_access_token";
 export const CURRENT_USER_KEY = "timesheet_current_user";
 export const UNAUTHORIZED_EVENT = "timesheet:unauthorized";
 
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api";
+if (!apiBaseUrl.trim()) {
+  throw new Error("VITE_API_BASE_URL must not be empty.");
+}
+
 export const api = axios.create({
-  baseURL: "/api",
+  baseURL: apiBaseUrl,
   timeout: 15000,
 });
 
