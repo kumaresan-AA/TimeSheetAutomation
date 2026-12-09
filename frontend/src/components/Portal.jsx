@@ -40,6 +40,7 @@ import { Team } from "../pages/Team";
 import { MySummary } from "../pages/MySummary";
 import { WeeklyTimesheet } from "../pages/WeeklyTimesheet";
 import { WeeklyUtilization } from "../pages/WeeklyUtilization";
+import { MonthlyUtilization } from "../pages/MonthlyUtilization";
 import { LeavePage } from "../pages/Leave";
 import { MasterPage } from "../pages/MasterPage";
 import { UsersPage } from "../pages/Users";
@@ -146,6 +147,7 @@ export function Portal({ user, logout }) {
           ["timesheet", "My Timesheet", CalendarMonthRounded],
           ["calendar", "My Calendar", CalendarMonthRounded],
           ["my-summary", "My Summary", QueryStatsRounded],
+          ["monthly-utilization", "Monthly Utilization", AssessmentRounded],
           ["leave", "My Leave", EventAvailableRounded],
         ]
       : user.role === "MANAGER"
@@ -154,6 +156,7 @@ export function Portal({ user, logout }) {
             ["calendar", "Team Calendar", CalendarMonthRounded],
             ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
             ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
+            ["monthly-utilization", "Monthly Utilization", AssessmentRounded],
             ["leave", "Team Leave", EventAvailableRounded],
           ]
         : [
@@ -167,6 +170,7 @@ export function Portal({ user, logout }) {
             ["all-entries", "All Entries", EventAvailableRounded],
             ["weekly-timesheet", "Weekly Timesheet", ViewWeekRounded],
             ["weekly-utilization", "Weekly Utilization", AssessmentRounded],
+            ["monthly-utilization", "Monthly Utilization", AssessmentRounded],
             ["leave", "Team Leave", EventAvailableRounded],
           ];
 
@@ -353,6 +357,13 @@ export function Portal({ user, logout }) {
         )}
         {page === "weekly-utilization" && (
           <WeeklyUtilization
+            users={data.users}
+            processes={data.processes}
+            notify={setNotice}
+          />
+        )}
+        {page === "monthly-utilization" && (
+          <MonthlyUtilization
             users={data.users}
             processes={data.processes}
             notify={setNotice}

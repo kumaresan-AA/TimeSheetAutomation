@@ -30,12 +30,15 @@ from sqlalchemy.orm import (
     relationship,
 )
 from datetime import date, timedelta
+from calendar import monthrange
 from io import BytesIO
 from collections import defaultdict
 import re
 import time
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.label import DataLabelList
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from openpyxl.utils import get_column_letter
@@ -2789,6 +2792,217 @@ def export_full_utilization_workbook(
         employee_ids=permitted_employee_ids,
     )
     filename = f"Weekly Utilization Tracker_{end_date.strftime('%b-%d-%Y')}.xlsx"
+    return StreamingResponse(
+        output,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def monthly_date_ranges(start_date: date, end_date: date):
+    start_date, end_date = resolve_report_range(start_date, end_date)
+    month = start_date.replace(day=1)
+    while True:
+        month_end = month.replace(day=monthrange(month.year, month.month)[1])
+        yield max(start_date, month), min(end_date, month_end)
+        if month_end >= end_date:
+            break
+        month = month_end + timedelta(days=1)
+
+
+def monthly_employee_utilization(report_row, start_date: date, end_date: date):
+    return calculate_period_metrics(
+        report_row["employee"],
+        [entry for entry in report_row["entries"] if start_date <= entry.work_date <= end_date],
+        [leave for leave in report_row["leaves"] if start_date <= leave.leave_date <= end_date],
+        start_date,
+        end_date,
+    )
+
+
+def aggregate_monthly_utilization(
+    session: Session,
+    start_date: date,
+    end_date: date,
+    employee_ids: list[int],
+    process: str | None = None,
+):
+    ranges = list(monthly_date_ranges(start_date, end_date))
+    rows = get_period_report_rows(
+        session, start_date, end_date, process=process, employee_ids=employee_ids
+    )
+    return [
+        {
+            "employee_id": row["employee"].id,
+            "employee": row["employee"].name,
+            "process": row["employee"].process,
+            "months": [
+                {
+                    "month": period_start.strftime("%Y-%m"),
+                    "start_date": period_start.isoformat(),
+                    "end_date": period_end.isoformat(),
+                    **monthly_employee_utilization(row, period_start, period_end),
+                }
+                for period_start, period_end in ranges
+            ],
+        }
+        for row in rows
+    ]
+
+
+@app.get("/api/reports/monthly-utilization")
+def monthly_utilization_report(
+    start_date: date,
+    end_date: date,
+    employee_id: int | None = None,
+    process: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return aggregate_monthly_utilization(
+        db, start_date, end_date, report_employee_ids(db, current_user, employee_id), process
+    )
+
+
+def create_monthly_combination_chart(ws, month_count: int):
+    last_column = month_count + 1
+    categories = Reference(ws, min_col=2, max_col=last_column, min_row=5)
+    chart = BarChart()
+    chart.type = "col"
+    chart.grouping = "stacked"
+    chart.overlap = 100
+    chart.y_axis.title = "Monthly Hours"
+    chart.x_axis.title = "Months"
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+    chart.x_axis.title.overlay = False
+    chart.y_axis.title.overlay = False
+    chart.x_axis.axPos = "b"
+    chart.x_axis.tickLblPos = "nextTo"
+    chart.y_axis.tickLblPos = "nextTo"
+    chart.x_axis.numFmt = "mmm-yy"
+    chart.y_axis.numFmt = "0"
+    chart.add_data(Reference(ws, min_col=1, max_col=last_column, min_row=6), titles_from_data=True, from_rows=True)
+    chart.add_data(Reference(ws, min_col=1, max_col=last_column, min_row=11), titles_from_data=True, from_rows=True)
+    chart.set_categories(categories)
+    chart.series[0].graphicalProperties.solidFill = "8DB255"
+    chart.series[1].graphicalProperties.solidFill = "FF9945"
+    chart.dLbls = DataLabelList(
+        showVal=True, showLegendKey=False, showSerName=False, showCatName=False,
+        showPercent=False, showBubbleSize=False, showLeaderLines=False,
+        numFmt="0.0", dLblPos="ctr",
+    )
+    chart.visible_cells_only = False
+    chart.legend.position = "t"
+    chart.legend.overlay = False
+    chart.width = 25
+    chart.height = 12
+
+    line = LineChart()
+    line.add_data(Reference(ws, min_col=1, max_col=last_column, min_row=8), titles_from_data=True, from_rows=True)
+    line.set_categories(categories)
+    line.y_axis.axId = 200
+    line.y_axis.title = "Utilization %"
+    line.y_axis.delete = False
+    line.y_axis.title.overlay = False
+    line.y_axis.axPos = "r"
+    line.y_axis.tickLblPos = "nextTo"
+    line.y_axis.majorGridlines = None
+    line.y_axis.numFmt = "0.0%"
+    line.y_axis.crosses = "max"
+    line.y_axis.scaling.min = 0
+    line.series[0].graphicalProperties.line.solidFill = "2763A0"
+    line.series[0].marker.symbol = "x"
+    line.series[0].marker.graphicalProperties.line.solidFill = "2763A0"
+    line.dLbls = DataLabelList(
+        showVal=True, showLegendKey=False, showSerName=False, showCatName=False,
+        showPercent=False, showBubbleSize=False, showLeaderLines=False,
+        numFmt="0.0%", dLblPos="t",
+    )
+    chart += line
+    ws.add_chart(chart, "A13")
+
+
+def create_monthly_worksheet(wb, report_row, end_date: date, used: set[str]):
+    ws = wb.create_sheet(safe_sheet_title(report_row["employee"], used))
+    ws.sheet_view.showGridLines = False
+    ws.column_dimensions["A"].width = 38
+    ws["A1"] = "Analyst"
+    ws["B1"] = report_row["employee"]
+    ws["B1"].data_type = "s"
+    ws["A2"] = "Updated as of:"
+    ws["B2"] = end_date
+    ws["B2"].number_format = "dd-mmm-yy"
+    for cell in (ws["A1"], ws["A2"]):
+        cell.font = Font(bold=True, italic=True)
+    month_count = len(report_row["months"])
+    style_section(ws, 4, "Monthly Usage and Billing Summary", month_count + 1)
+    labels = {
+        5: "Utilization (in hrs)",
+        6: "Available Capacity",
+        7: "Overutilized / (Unused) Capacity",
+        8: "% Utilization",
+        9: "Total Used Capacity",
+        11: "Overutilized Capacity",
+    }
+    for row, label in labels.items():
+        ws.cell(row, 1, label)
+    for column, month in enumerate(report_row["months"], 2):
+        ws.column_dimensions[get_column_letter(column)].width = 16
+        month_cell = ws.cell(5, column, date.fromisoformat(month["month"] + "-01"))
+        month_cell.number_format = "mmm-yy"
+        ws.cell(6, column, month["available_capacity"])
+        ws.cell(7, column, month["missing_extra_hours"])
+        ws.cell(8, column, month["utilization"] / 100 if month["utilization"] is not None else None)
+        ws.cell(9, column, month["recorded_hours"])
+        if month["missing_extra_hours"] > 0:
+            ws.cell(11, column, month["missing_extra_hours"])
+        for row in (6, 7, 9):
+            ws.cell(row, column).number_format = '0.0;[Red](0.0)'
+        ws.cell(8, column).number_format = "0.0%"
+        for row in (6, 9):
+            ws.cell(row, column).font = Font(color="008000", italic=True)
+    for row in range(5, 10):
+        for column in range(1, month_count + 2):
+            cell = ws.cell(row, column)
+            cell.border = Border(bottom=THIN_GREY)
+            cell.alignment = Alignment(horizontal="left" if column == 1 else "center")
+            if row == 5:
+                cell.fill = PatternFill("solid", fgColor="F2DCDB")
+                cell.font = Font(bold=True)
+    ws.row_dimensions[11].hidden = True
+    create_monthly_combination_chart(ws, month_count)
+    return ws
+
+
+def build_monthly_utilization_workbook(report_rows, end_date: date):
+    if not report_rows:
+        raise HTTPException(status_code=404, detail="No active employees found for export.")
+    wb = Workbook()
+    wb.remove(wb.active)
+    used = set()
+    for row in report_rows:
+        create_monthly_worksheet(wb, row, end_date, used)
+    output = BytesIO()
+    wb.save(output)
+    output.seek(0)
+    return output
+
+
+@app.get("/api/reports/monthly-utilization/export")
+def export_monthly_utilization(
+    start_date: date,
+    end_date: date,
+    employee_id: int | None = None,
+    process: str | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    rows = monthly_utilization_report(
+        start_date, end_date, employee_id, process, db, current_user
+    )
+    output = build_monthly_utilization_workbook(rows, end_date)
+    filename = f"Monthly Utilization_{end_date.isoformat()}.xlsx"
     return StreamingResponse(
         output,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
