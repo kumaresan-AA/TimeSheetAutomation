@@ -335,7 +335,7 @@ export function Portal({ user, logout }) {
         )}
         {page === "calendar" && <CalendarPage user={user} />}
         {page === "my-summary" && (
-          <MySummary user={user} rows={data.weeklyTimesheet} />
+          <MySummary user={user} />
         )}
         {page === "team" && <Team data={data} />}
         {page === "all-entries" && (

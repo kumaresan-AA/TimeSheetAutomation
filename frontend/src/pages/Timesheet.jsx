@@ -20,7 +20,6 @@ import {
   CircularProgress,
   IconButton,
   Stack,
-  TextField,
   Typography,
 } from "@mui/material";
 
@@ -37,65 +36,7 @@ import {
 } from "../components/Shared";
 
 import { BulkImportDialog } from "../components/BulkImportDialog";
-
-function toLocalDateString(date) {
-  const year =
-    date.getFullYear();
-
-  const month = String(
-    date.getMonth() + 1,
-  ).padStart(2, "0");
-
-  const day = String(
-    date.getDate(),
-  ).padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
-
-function mondayOf(value) {
-  const date = new Date(
-    `${value}T00:00:00`,
-  );
-
-  const day = date.getDay();
-
-  const difference =
-    day === 0
-      ? -6
-      : 1 - day;
-
-  date.setDate(
-    date.getDate() +
-      difference,
-  );
-
-  return toLocalDateString(date);
-}
-
-function addDays(
-  value,
-  numberOfDays,
-) {
-  const date = new Date(
-    `${value}T00:00:00`,
-  );
-
-  date.setDate(
-    date.getDate() +
-      numberOfDays,
-  );
-
-  return toLocalDateString(date);
-}
-
-function getCurrentWeekStart() {
-  return mondayOf(
-    toLocalDateString(
-      new Date(),
-    ),
-  );
-}
+import { WeekSelector, addDays, getCurrentWeekStart } from "../components/WeekSelector";
 
 export function Timesheet({
   user,
@@ -315,21 +256,6 @@ export function Timesheet({
     }
   }
 
-  function handleWeekChange(
-    event,
-  ) {
-    const selectedDate =
-      event.target.value;
-
-    if (!selectedDate) {
-      return;
-    }
-
-    setWeekStart(
-      mondayOf(selectedDate),
-    );
-  }
-
   return (
     <>
       <PageHeader
@@ -387,101 +313,10 @@ export function Timesheet({
         </Alert>
       )}
 
-      <Card sx={{ mb: 3 }}>
-        <CardContent>
-          <Stack
-            direction={{
-              xs: "column",
-              md: "row",
-            }}
-            spacing={2}
-            sx={{
-              alignItems: {
-                xs: "stretch",
-                md: "center",
-              },
-              justifyContent: "space-between",
-            }}
-          >
-            <Stack
-              direction={{
-                xs: "column",
-                sm: "row",
-              }}
-              spacing={2}
-              sx={{
-                alignItems: {
-                  sm: "center",
-                },
-              }}
-            >
-              <TextField
-                type="date"
-                label="Select week"
-                value={weekStart}
-                slotProps={{
-                  inputLabel: {
-                    shrink: true,
-                  },
-                }}
-                onChange={
-                  handleWeekChange
-                }
-              />
-
-              <Typography
-                color="text.secondary"
-              >
-                Showing Monday{" "}
-                <b>{weekStart}</b>{" "}
-                to Friday{" "}
-                <b>{weekEnd}</b>
-              </Typography>
-            </Stack>
-
-            <Stack
-              direction="row"
-              spacing={1}
-            >
-              <Button
-                variant="outlined"
-                onClick={() =>
-                  setWeekStart(
-                    addDays(
-                      weekStart,
-                      -7,
-                    ),
-                  )
-                }
-              >
-                Previous week
-              </Button>
-
-              <Button
-                variant="outlined"
-                onClick={() =>
-                  setWeekStart(
-                    getCurrentWeekStart(),
-                  )
-                }
-              >
-                Current week
-              </Button>
-
-              <Button
-                variant="outlined"
-                onClick={() =>
-                  setWeekStart(
-                    addDays(
-                      weekStart,
-                      7,
-                    ),
-                  )
-                }
-              >
-                Next week
-              </Button>
-
+      <WeekSelector
+        weekStart={weekStart}
+        setWeekStart={setWeekStart}
+        action={
               <Button
                 variant="outlined"
                 startIcon={
@@ -501,10 +336,8 @@ export function Timesheet({
                   ? "Exporting..."
                   : "Export week"}
               </Button>
-            </Stack>
-          </Stack>
-        </CardContent>
-      </Card>
+        }
+      />
 
       <Metrics
         items={[
