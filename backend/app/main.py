@@ -39,6 +39,7 @@ import time
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
 from openpyxl.chart.label import DataLabelList
+from openpyxl.chart.series import SeriesLabel
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from openpyxl.utils import get_column_letter
@@ -2873,7 +2874,7 @@ def monthly_utilization_report(
     )
 
 
-def create_monthly_combination_chart(ws, month_count: int):
+def create_monthly_combination_chart(ws, month_count: int, end_date: date):
     last_column = month_count + 1
     categories = Reference(ws, min_col=2, max_col=last_column, min_row=5)
     chart = BarChart()
@@ -2894,6 +2895,9 @@ def create_monthly_combination_chart(ws, month_count: int):
     chart.add_data(Reference(ws, min_col=1, max_col=last_column, min_row=6), titles_from_data=True, from_rows=True)
     chart.add_data(Reference(ws, min_col=1, max_col=last_column, min_row=11), titles_from_data=True, from_rows=True)
     chart.set_categories(categories)
+    chart.series[0].tx = SeriesLabel(
+        v=f"Available Capacity till {end_date.strftime('%d-%b-%y')}"
+    )
     chart.series[0].graphicalProperties.solidFill = "8DB255"
     chart.series[1].graphicalProperties.solidFill = "FF9945"
     chart.dLbls = DataLabelList(
@@ -2980,7 +2984,7 @@ def create_monthly_worksheet(wb, report_row, end_date: date, used: set[str]):
                 cell.fill = PatternFill("solid", fgColor="F2DCDB")
                 cell.font = Font(bold=True)
     ws.row_dimensions[11].hidden = True
-    create_monthly_combination_chart(ws, month_count)
+    create_monthly_combination_chart(ws, month_count, end_date)
     return ws
 
 

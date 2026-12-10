@@ -100,6 +100,7 @@ class MonthlyUtilizationTests(unittest.TestCase):
             chart_xml = archive.read("xl/charts/chart1.xml").decode()
             self.assertIn("<barChart>", chart_xml)
             self.assertIn("<lineChart>", chart_xml)
+            self.assertIn("Available Capacity till 03-Apr-26", chart_xml)
             self.assertIn('val="200"', chart_xml)
             self.assertNotIn("<trendline", chart_xml)
             self.assertIn('formatCode="0.0%"', chart_xml)
@@ -107,6 +108,7 @@ class MonthlyUtilizationTests(unittest.TestCase):
         wb = load_workbook(stream)
         self.assertEqual(wb.sheetnames, ["First", "Second"])
         ws = wb["First"]
+        self.assertEqual(ws["A6"].value, "Available Capacity")
         self.assertEqual(ws["B6"].value, 176)
         self.assertEqual(ws["B7"].value, 24)
         self.assertEqual(ws["C7"].value, -24)
