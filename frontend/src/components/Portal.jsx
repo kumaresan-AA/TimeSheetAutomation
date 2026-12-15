@@ -4,6 +4,7 @@ import {
   AccessTimeRounded,
   AssessmentRounded,
   BusinessRounded,
+  BackupRounded,
   CalendarMonthRounded,
   ChecklistRounded,
   CloseRounded,
@@ -45,6 +46,7 @@ import { LeavePage } from "../pages/Leave";
 import { MasterPage } from "../pages/MasterPage";
 import { UsersPage } from "../pages/Users";
 import { CalendarPage } from "../pages/Calendar";
+import { DatabaseBackup } from "../pages/DatabaseBackup";
 
 export function Portal({ user, logout }) {
   const defaultPage =
@@ -163,6 +165,7 @@ export function Portal({ user, logout }) {
             ["funds", "Funds", PaidRounded],
             ["calendar", "Organization Calendar", CalendarMonthRounded],
             ["users", "Users", GroupsRounded],
+            ["database-backup", "Database Backup", BackupRounded],
             ["tasks", "Tasks", ChecklistRounded],
             ["clients", "Clients", BusinessRounded],
             ["processes", "Processes", AccountTreeRounded],
@@ -384,6 +387,9 @@ export function Portal({ user, logout }) {
             reload={load}
             notify={setNotice}
           />
+        )}
+        {page === "database-backup" && user.role === "ADMIN" && (
+          <DatabaseBackup logout={logout} />
         )}
         {[
           "funds",

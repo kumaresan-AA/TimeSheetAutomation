@@ -27,6 +27,53 @@ Passwords remain stored in the existing plaintext demo format to preserve the
 current demo logins. Replacing this with salted password hashing is a security
 follow-up required before production use.
 
+## Local database backup and restore
+
+Admins can use **Database Backup** in the sidebar to download a `.sqlite`
+database file or import a previously downloaded backup. Earlier `.sql` backups
+from this application remain importable. The file contains the SQLite
+structure and records, including plaintext passwords. It is not encrypted:
+restrict access and keep a separate copy on secure off-server storage.
+Downloads and imports are limited to 128 MB.
+These operations require Python 3.11 or newer with SQLite serialization
+support enabled.
+
+Import accepts SQLite database files and this application's previous `.sql`
+backup format, provided they have the same database schema. It validates the
+database and, for old `.sql` backups, their embedded SQL dump without executing
+uploaded SQL. Validation does not authenticate a backup's origin, so import
+only trusted files. Before replacing data, it saves a timestamped `.sqlite`
+safety backup in
+`backend\backups`; restrict that directory with operating-system permissions.
+All existing sessions are invalidated, so users must sign in again. Safety
+backups are not automatically deleted.
+
+Run the backend as a **single worker** when using online restore, and stop any
+other processes that access the SQLite database. Requests to this worker wait
+while a restore completes; other workers or external database clients cannot be
+paused by the application. Do not use Uvicorn reload or multiple workers for
+an online restore.
+
+If the Admin Panel is unavailable, stop the backend and all other database
+clients, then run from the `backend` directory:
+
+```powershell
+python -m app.backup "C:\secure\backup.sqlite" --database ".\timesheet_poc.db" --confirm-replace
+```
+
+The command performs the same validation, saves a local safety backup, and
+invalidates sessions. It requires the existing database to be readable and to
+have the same schema; it will refuse to replace a damaged or incompatible
+database. For recovery from a damaged database, preserve the original database
+and its SQLite journal/WAL files and use a trusted compatible backup to create
+a separate replacement database before switching files with the backend stopped.
+
+Automatic daily backups, remote storage, and remote backup history are not
+configured. A local safety backup does not protect against loss of the server.
+The existing demo authentication is not sufficient for production backup
+access; change the demo credentials and upgrade authentication before
+deploying. Use HTTPS when accessing the panel over a network.
+
 ## Backend
 ```bash
 cd backend
@@ -35,6 +82,35 @@ python -m venv .venv
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
+
+## Deploy the backend with Dokploy
+
+Create an application from the repository with Dockerfile deployment, set its
+root/build context to `backend`, and select `Dockerfile`. The container listens
+on port `8000`; configure the Dokploy domain or proxy to forward to that port.
+The image runs one Uvicorn worker, which is required for online SQLite restore.
+
+Attach persistent storage to `/data`. The database, auth-generation state, and
+pre-restore safety backups are stored there. A bind-mounted host directory must
+be writable by container UID `10001`; a named volume is also suitable. Do not
+rely on the container filesystem for database persistence.
+
+Set these variables in Dokploy:
+
+- `TIMESHEET_AUTH_SECRET`: a strong random secret, such as the output of
+  `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep it in
+  Dokploy's secret/environment settings, and keep it stable across redeploys.
+- `TIMESHEET_CORS_ORIGINS`: comma-separated exact origins of the deployed
+  frontend, for example `https://timesheet.example.com`.
+- `TIMESHEET_DATABASE_FILE`: optional; defaults to `/data/timesheet_poc.db` in
+  this image. Keep the database path under the persistent `/data` mount.
+
+The image intentionally excludes local databases and environment files. For
+an existing installation, stop the old backend and copy its database (and any
+SQLite `-wal`/`-shm` files, if present) into the persistent volume before the
+first start. Otherwise startup initializes a new database with demo data.
+Keep an independent backup before migrating. Use HTTPS and replace demo
+credentials before exposing the app publicly.
 
 ## Frontend
 ```bash

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +38,12 @@ from io import BytesIO
 from collections import defaultdict
 import re
 import time
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from starlette.concurrency import run_in_threadpool
+
+from .backup import MAX_BACKUP_BYTES, InvalidBackup, create_backup, restore_backup, rotate_auth_generation
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
@@ -48,7 +54,10 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 from openpyxl.utils import get_column_letter
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-DATABASE_FILE = BACKEND_DIR / "timesheet_poc.db"
+DATABASE_FILE = Path(
+    os.getenv("TIMESHEET_DATABASE_FILE", str(BACKEND_DIR / "timesheet_poc.db"))
+).expanduser().resolve()
+DATA_DIR = DATABASE_FILE.parent
 DB = f"sqlite:///{DATABASE_FILE.as_posix()}"
 DAILY_CAPACITY_HOURS = 8
 HALF_DAY_CAPACITY_HOURS = DAILY_CAPACITY_HOURS / 2
@@ -407,12 +416,23 @@ get_db = db
 
 ACCESS_TOKEN_TTL_SECONDS = 12 * 60 * 60
 _configured_auth_secret = os.getenv("TIMESHEET_AUTH_SECRET")
-_auth_secret = (
+_base_auth_secret = (
     _configured_auth_secret.encode("utf-8")
     if _configured_auth_secret
     else secrets.token_bytes(32)
 )
+_auth_generation_file = DATA_DIR / ".auth_generation"
+_auth_generation = (
+    _auth_generation_file.read_bytes() if _auth_generation_file.exists() else b""
+)
+_auth_secret = hmac.new(_base_auth_secret, _auth_generation, hashlib.sha256).digest() if _auth_generation else _base_auth_secret
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def invalidate_access_tokens():
+    global _auth_secret
+    generation = rotate_auth_generation(_auth_generation_file)
+    _auth_secret = hmac.new(_base_auth_secret, generation, hashlib.sha256).digest()
 
 
 def _b64url_encode(value: bytes) -> str:
@@ -578,7 +598,59 @@ class MasterIn(BaseModel):
     active: bool = True
 
 
+class DatabaseRequestGate:
+    def __init__(self):
+        self.condition = asyncio.Condition()
+        self.writer = asyncio.Lock()
+        self.active = 0
+        self.restoring = False
+
+    @asynccontextmanager
+    async def request(self):
+        async with self.condition:
+            await self.condition.wait_for(lambda: not self.restoring)
+            self.active += 1
+        try:
+            yield
+        finally:
+            async with self.condition:
+                self.active -= 1
+                self.condition.notify_all()
+
+    @asynccontextmanager
+    async def exclusive(self):
+        async with self.writer:
+            async with self.condition:
+                self.restoring = True
+            try:
+                async with self.condition:
+                    await self.condition.wait_for(lambda: self.active == 0)
+                yield
+            finally:
+                async with self.condition:
+                    self.restoring = False
+                    self.condition.notify_all()
+
+
+database_gate = DatabaseRequestGate()
+
+
+class DatabaseGateMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or (
+            scope["path"] == "/api/admin/database/restore" and scope["method"] == "POST"
+        ):
+            await self.app(scope, receive, send)
+            return
+        async with database_gate.request():
+            await self.app(scope, receive, send)
+
+
 app = FastAPI(title="Timesheet POC v2")
+app.add_middleware(DatabaseGateMiddleware)
 cors_origins = [
     origin.strip()
     for origin in os.getenv(
@@ -1032,6 +1104,63 @@ def validate_manager_assignment(
 def require_admin_role(current_user: User) -> None:
     if current_user.role != "ADMIN":
         raise HTTPException(403, "Administrator access is required.")
+
+
+@app.get("/api/admin/database/backup")
+def download_database_backup(current_user: User = Depends(get_current_user)):
+    require_admin_role(current_user)
+    try:
+        content = create_backup(DATABASE_FILE)
+    except (OSError, sqlite3.Error, ValueError, RuntimeError):
+        logging.getLogger(__name__).exception("Database backup failed")
+        raise HTTPException(500, "Database backup failed. Check the server logs.")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return Response(
+        content,
+        media_type="application/vnd.sqlite3",
+        headers={
+            "Content-Disposition": f'attachment; filename="timesheet-{timestamp}.sqlite"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/admin/database/restore")
+async def restore_database_backup(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+):
+    require_admin_role(current_user)
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > MAX_BACKUP_BYTES:
+            raise HTTPException(413, "Backup exceeds the 128 MB limit.")
+        content.extend(chunk)
+    async with database_gate.exclusive():
+        # A previous restore may have changed users or invalidated this token.
+        with Local() as session:
+            user_id = access_token_user_id(credentials.credentials)
+            admin = session.get(User, user_id) if user_id is not None else None
+            if admin is None or not admin.active:
+                raise HTTPException(401, "Authentication required.")
+            require_admin_role(admin)
+        try:
+            operation = asyncio.create_task(run_in_threadpool(
+                restore_backup, bytes(content), DATABASE_FILE,
+                DATA_DIR / "backups", invalidate_access_tokens,
+            ))
+            try:
+                safety_name = await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                await operation
+                raise
+        except InvalidBackup as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except (OSError, sqlite3.Error, ValueError, RuntimeError):
+            logging.getLogger(__name__).exception("Database restore failed")
+            raise HTTPException(500, "Database restore failed. Check the server logs.")
+    return {"message": "Database restored. Sign in again.", "safety_backup": safety_name}
 
 
 @app.post("/api/login")

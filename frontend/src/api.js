@@ -37,7 +37,11 @@ api.interceptors.response.use(
   },
 );
 
-export async function downloadWorkbook(endpoint, params) {
+export async function downloadWorkbook(
+  endpoint,
+  params,
+  fallbackFilename = "Weekly Utilization Report.xlsx",
+) {
   const response = await api.get(endpoint, {
     params,
     responseType: "blob",
@@ -49,7 +53,7 @@ export async function downloadWorkbook(endpoint, params) {
   );
   const filename = filenameMatch
     ? filenameMatch[1].replace(/"/g, "").trim()
-    : "Weekly Utilization Report.xlsx";
+    : fallbackFilename;
   const url = window.URL.createObjectURL(response.data);
   const link = document.createElement("a");
   link.href = url;
