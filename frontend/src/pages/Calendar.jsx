@@ -37,20 +37,13 @@ import {
 } from "@mui/material";
 import { api, getApiErrorMessage } from "../api";
 import { PageHeader } from "../components/Shared";
+import { formatHours, toCalendarEvent } from "../calendarEvents.mjs";
 
 function formatLocalDate(value) {
   const year = value.getFullYear();
   const month = String(value.getMonth() + 1).padStart(2, "0");
   const day = String(value.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-function formatHours(value) {
-  const hours = Number(value);
-  if (!Number.isFinite(hours)) return "0";
-  return Number.isInteger(hours)
-    ? String(hours)
-    : hours.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
 }
 
 function readableDate(value) {
@@ -62,27 +55,6 @@ function readableDate(value) {
     month: "long",
     day: "numeric",
   }).format(date);
-}
-
-function eventTitle(event, role) {
-  const employee =
-    role === "USER" ? "" : `${event.employee_name || "Employee"} · `;
-  if (event.event_type === "LEAVE") {
-    return `${employee}${event.leave_label || "Leave"}`;
-  }
-  const workLabel =
-    event.fund_code ||
-    event.allocation_group_name ||
-    event.fund_name ||
-    "General";
-  return `${employee}${workLabel} · ${formatHours(event.hours)}h`;
-}
-
-function eventColor(event) {
-  if (event.event_type === "LEAVE") {
-    return event.leave_type === "FULL_DAY" ? "#c43d4d" : "#dc7a24";
-  }
-  return event.fund_id ? "#2873c8" : "#7952a8";
 }
 
 function eventDetails(event) {
@@ -208,15 +180,7 @@ export function CalendarPage({ user }) {
 
   const events = useMemo(
     () =>
-      calendarData.events.map((event) => ({
-        id: event.event_id,
-        title: eventTitle(event, user.role),
-        start: event.date,
-        allDay: true,
-        backgroundColor: eventColor(event),
-        borderColor: eventColor(event),
-        extendedProps: event,
-      })),
+      calendarData.events.map((event) => toCalendarEvent(event, user.role)),
     [calendarData.events, user.role],
   );
 

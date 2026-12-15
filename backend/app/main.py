@@ -19,9 +19,12 @@ from sqlalchemy import (
     Float,
     Boolean,
     Date,
+    DateTime,
     ForeignKey,
+    UniqueConstraint,
     func,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
     declarative_base,
     sessionmaker,
@@ -29,7 +32,7 @@ from sqlalchemy.orm import (
     joinedload,
     relationship,
 )
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from calendar import monthrange
 from io import BytesIO
 from collections import defaultdict
@@ -54,9 +57,14 @@ Local = sessionmaker(bind=engine)
 Base = declarative_base()
 
 
+def utc_now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 def migrate_existing_database():
     connection = sqlite3.connect(DATABASE_FILE)
     try:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             "CREATE TABLE IF NOT EXISTS app_migrations (name TEXT PRIMARY KEY)"
         )
@@ -82,6 +90,39 @@ def migrate_existing_database():
                 connection.execute(
                     "ALTER TABLE funds ADD COLUMN process_supported VARCHAR NOT NULL DEFAULT 'ALL'"
                 )
+
+        if "funds" in tables:
+            has_pair_index = False
+            for _, index_name, unique, origin, _ in connection.execute(
+                "PRAGMA index_list(funds)"
+            ).fetchall():
+                columns = [
+                    row[2]
+                    for row in connection.execute(
+                        "SELECT * FROM pragma_index_info(?)", (index_name,)
+                    )
+                ]
+                if unique and columns in (["code"], ["name"]):
+                    if origin != "c":
+                        raise RuntimeError(
+                            "Cannot migrate an inline unique fund constraint automatically."
+                        )
+                    quoted_name = index_name.replace('"', '""')
+                    connection.execute(f'DROP INDEX "{quoted_name}"')
+                elif unique and columns == ["code", "name"]:
+                    has_pair_index = True
+            if not has_pair_index:
+                connection.execute(
+                    "CREATE UNIQUE INDEX uq_funds_code_name ON funds (code, name)"
+                )
+            connection.execute("CREATE INDEX IF NOT EXISTS ix_funds_code ON funds (code)")
+            connection.execute("CREATE INDEX IF NOT EXISTS ix_funds_name ON funds (name)")
+
+        for table in ("users", "funds", "tasks", "clients", "processes", "allocation_groups"):
+            if table in tables:
+                columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+                if "created_at" not in columns:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN created_at DATETIME")
 
         entry_columns = (
             {row[1] for row in connection.execute("PRAGMA table_info(entries)")}
@@ -157,24 +198,24 @@ class User(Base):
     )
     active = Column(Boolean, default=True)
     manager_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now)
     manager = relationship("User", remote_side=[id], foreign_keys=[manager_id])
 
 
 class Fund(Base):
     __tablename__ = "funds"
+    __table_args__ = (UniqueConstraint("code", "name", name="uq_funds_code_name"),)
 
     id = Column(Integer, primary_key=True)
 
     code = Column(
         String,
-        unique=True,
         index=True,
         nullable=False,
     )
 
     name = Column(
         String,
-        unique=True,
         index=True,
         nullable=False,
     )
@@ -196,6 +237,7 @@ class Fund(Base):
         default=True,
         nullable=False,
     )
+    created_at = Column(DateTime, default=utc_now)
 
 
 class Task(Base):
@@ -224,6 +266,7 @@ class Task(Base):
         nullable=False,
         default=True,
     )
+    created_at = Column(DateTime, default=utc_now)
 
 
 class Client(Base):
@@ -232,6 +275,7 @@ class Client(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String, unique=True, nullable=False)
     active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class ProcessMaster(Base):
@@ -240,6 +284,7 @@ class ProcessMaster(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String, unique=True, nullable=False)
     active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=utc_now)
 
 
 class AllocationGroup(Base):
@@ -264,6 +309,7 @@ class AllocationGroup(Base):
         default=True,
         nullable=False,
     )
+    created_at = Column(DateTime, default=utc_now)
 
 
 class Entry(Base):
@@ -562,6 +608,7 @@ def fund_to_dict(fund: Fund):
         "fund_type": fund.fund_type,
         "process_supported": fund.process_supported,
         "active": fund.active,
+        "created_at": fund.created_at,
     }
 
 
@@ -899,6 +946,7 @@ def ud(x):
         "daily_capacity": x.daily_capacity,
         "active": x.active,
         "manager_id": x.manager_id,
+        "created_at": x.created_at,
     }
 
 
@@ -1177,6 +1225,7 @@ def get_tasks(
             "name": task.name,
             "process_supported": (task.process_supported),
             "active": task.active,
+            "created_at": task.created_at,
         }
         for task in tasks
     ]
@@ -1546,7 +1595,7 @@ def master_duplicate(kind: str, payload: MasterIn, s: Session, record_id=None):
         query = query.filter(model.id != record_id)
 
     if kind == "funds":
-        query = query.filter((Fund.code == payload.code) | (Fund.name == payload.name))
+        query = query.filter(Fund.code == payload.code, Fund.name == payload.name)
     else:
         query = query.filter(model.name == payload.name)
     return query.first() is not None
@@ -1595,14 +1644,20 @@ def master_add(
         raise HTTPException(400, "Name is required.")
     if master_duplicate(kind, payload, s):
         message = (
-            "A Fund with the same ID or name already exists."
+            "A Fund with the same ID and name already exists."
             if kind == "funds"
             else "A record with the same name already exists."
         )
         raise HTTPException(409, message)
     record = build_master_record(kind, payload)
     s.add(record)
-    s.commit()
+    try:
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        if kind == "funds" and master_duplicate(kind, payload, s):
+            raise HTTPException(409, "A Fund with the same ID and name already exists.")
+        raise
     return {"ok": True}
 
 
@@ -1625,13 +1680,19 @@ def master_edit(
         raise HTTPException(400, "Name is required.")
     if master_duplicate(kind, payload, s, i):
         message = (
-            "Another Fund already uses this ID or name."
+            "Another Fund already uses this ID and name."
             if kind == "funds"
             else "Another record already uses this name."
         )
         raise HTTPException(409, message)
     update_master_record(record, kind, payload)
-    s.commit()
+    try:
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        if kind == "funds" and master_duplicate(kind, payload, s, i):
+            raise HTTPException(409, "Another Fund already uses this ID and name.")
+        raise
     return {"ok": True}
 
 
@@ -1697,6 +1758,7 @@ def get_clients(
             "id": client.id,
             "name": client.name,
             "active": client.active,
+            "created_at": client.created_at,
         }
         for client in query.order_by(Client.name).all()
     ]
@@ -1717,6 +1779,7 @@ def get_processes(
             "id": process.id,
             "name": process.name,
             "active": process.active,
+            "created_at": process.created_at,
         }
         for process in query.order_by(ProcessMaster.name).all()
     ]
@@ -1738,6 +1801,7 @@ def get_allocation_groups(
             "name": group.name,
             "process_supported": (group.process_supported),
             "active": group.active,
+            "created_at": group.created_at,
         }
         for group in query.order_by(AllocationGroup.name).all()
     ]
@@ -2733,7 +2797,7 @@ def build_full_utilization_workbook(
         ("Recorded Hours","Sum of detailed working-hour entries."),
         ("Missing / Extra Hours","Recorded Hours minus Available Capacity."),
         ("Utilized Capacity %","Recorded Hours divided by Available Capacity."),
-        ("Fund","A real fund maintained by Admin and identified by a unique Fund Code."),
+        ("Fund","A real fund maintained by Admin and identified by its Fund Code and Name."),
         ("Allocation Group","A shared allocation category such as Allocate to All Funds."),
         ("General Activity","Work not assigned to a specific fund or allocation group."),
         ("Full-Day Leave",f"Reduces available capacity by {DAILY_CAPACITY_HOURS} hours; no work hours should be entered."),

@@ -1797,6 +1797,10 @@ body {
 }
 
 .calendar-page {
+  --calendar-work: #2873c8;
+  --calendar-full-leave: #c43d4d;
+  --calendar-half-leave: #dc7a24;
+  --calendar-allocation: #7952a8;
   min-width: 0;
 }
 
@@ -1838,22 +1842,22 @@ body {
 
 .calendar-legend-work {
   color: #fff !important;
-  background: #2873c8 !important;
+  background: var(--calendar-work) !important;
 }
 
 .calendar-legend-full-leave {
   color: #fff !important;
-  background: #c43d4d !important;
+  background: var(--calendar-full-leave) !important;
 }
 
 .calendar-legend-half-leave {
   color: #fff !important;
-  background: #dc7a24 !important;
+  background: var(--calendar-half-leave) !important;
 }
 
 .calendar-legend-allocation {
   color: #fff !important;
-  background: #7952a8 !important;
+  background: var(--calendar-allocation) !important;
 }
 
 .calendar-grid-card .MuiCardContent-root {

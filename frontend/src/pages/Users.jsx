@@ -25,6 +25,7 @@ import {
 } from "@mui/material";
 import { api } from "../api";
 import { Metrics, PageHeader } from "../components/Shared";
+import { newestFirst } from "../masterData.mjs";
 
 function getUserForm(user, activeProcesses, activeManagers) {
   if (!user) {
@@ -218,7 +219,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {rows.map((row) => (
+                {newestFirst(rows).map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>
                       <b>{row.name}</b>

@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import * as XLSX from "xlsx";
 import { api } from "../api";
+import { matchImportFund } from "../masterData.mjs";
 
 const TEMPLATE_HEADERS = [
   "Date",
@@ -145,8 +146,11 @@ export function BulkImportDialog({
         ]);
         const workTypeValue = get(record, ["work_type", "type"]);
 
-        const fund =
-          findByName(funds, fundCodeValue) || findByName(funds, fundNameValue);
+        const { fund, ambiguous: ambiguousFund } = matchImportFund(
+          funds,
+          fundCodeValue,
+          fundNameValue,
+        );
         const group =
           findByName(allocationGroups, groupValue) ||
           findByName(allocationGroups, fundNameValue);
@@ -156,7 +160,7 @@ export function BulkImportDialog({
           .replace(/[\s-]+/g, "_");
         const mode =
           modeText ||
-          (group && !fund ? "ALLOCATION_GROUP" : fund ? "FUND" : "");
+          (fund || ambiguousFund ? "FUND" : group ? "ALLOCATION_GROUP" : "");
         const task = findByName(tasks, taskValue);
         const client = clientValue ? findByName(clients, clientValue) : null;
         const process = processValue
@@ -177,7 +181,9 @@ export function BulkImportDialog({
 
         let issue = "";
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) issue = "Invalid date";
-        else if (
+        else if (ambiguousFund && mode !== "ALLOCATION_GROUP") {
+          issue = "Fund is ambiguous; provide its Fund ID and name";
+        } else if (
           !Number.isFinite(Number(hoursValue)) ||
           Number(hoursValue) <= 0 ||
           Number(hoursValue) > 24

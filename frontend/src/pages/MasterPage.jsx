@@ -31,6 +31,7 @@ import {
 } from "@mui/material";
 import { api } from "../api";
 import { Metrics, PageHeader } from "../components/Shared";
+import { newestFirst } from "../masterData.mjs";
 
 export function MasterPage({ kind, rows, processes, reload, notify }) {
   const [dialog, setDialog] = useState(null);
@@ -43,7 +44,7 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
     "allocation-groups": "Allocation Group Master",
   }[kind];
   const activeCount = rows.filter((row) => row.active).length;
-  const filteredRows = rows.filter((row) => {
+  const filteredRows = newestFirst(rows).filter((row) => {
     const query = search.trim().toLowerCase();
     return (
       !query ||
@@ -191,6 +192,7 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
           processes={processes}
           close={() => setDialog(null)}
           done={() => {
+            if (!dialog.id) setSearch("");
             setDialog(null);
             notify("Record saved");
             reload();
