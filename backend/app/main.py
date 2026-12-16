@@ -61,6 +61,7 @@ DATA_DIR = DATABASE_FILE.parent
 DB = f"sqlite:///{DATABASE_FILE.as_posix()}"
 DAILY_CAPACITY_HOURS = 8
 HALF_DAY_CAPACITY_HOURS = DAILY_CAPACITY_HOURS / 2
+MAX_WORK_HOURS_PER_DAY = 24
 engine = create_engine(DB, connect_args={"check_same_thread": False})
 Local = sessionmaker(bind=engine)
 Base = declarative_base()
@@ -565,7 +566,7 @@ class EntryIn(BaseModel):
 
     total_hrs: float = Field(
         gt=0,
-        le=24,
+        le=MAX_WORK_HOURS_PER_DAY,
     )
 
     work_type: str
@@ -1515,14 +1516,13 @@ def validate_work_hours_against_leave(
     if entry_id is not None:
         query = query.filter(Entry.id != entry_id)
     existing_hours = float(query.scalar() or 0)
-    maximum_work_hours = max(0, daily_capacity - leave_hours)
     requested_total = existing_hours + additional_hours + float(new_hours)
-    if requested_total > maximum_work_hours:
+    if requested_total > MAX_WORK_HOURS_PER_DAY:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Leave exists on {work_date}. Maximum working hours are "
-                f"{maximum_work_hours:.2f}, but the requested daily total "
+                f"Daily working hours cannot exceed "
+                f"{MAX_WORK_HOURS_PER_DAY:.2f}; the requested daily total "
                 f"is {requested_total:.2f}."
             ),
         )
@@ -2297,16 +2297,13 @@ def create_leave(
         float(user.daily_capacity or DAILY_CAPACITY_HOURS),
         DAILY_CAPACITY_HOURS,
     )
-    available_work_hours = max(
-        0,
-        daily_capacity - existing_leave_hours - float(payload.hours),
-    )
-    if existing_work_hours > available_work_hours:
+    total_leave_hours = existing_leave_hours + float(payload.hours)
+    if total_leave_hours >= daily_capacity and existing_work_hours > 0:
         raise HTTPException(
             status_code=400,
             detail=(
-                "Existing working hours exceed the capacity remaining after "
-                "this leave. Correct the timesheet first."
+                "A full-day leave cannot be recorded on a date with existing "
+                "working hours. Correct the timesheet first."
             ),
         )
 
@@ -2930,7 +2927,7 @@ def build_full_utilization_workbook(
         ("Allocation Group","A shared allocation category such as Allocate to All Funds."),
         ("General Activity","Work not assigned to a specific fund or allocation group."),
         ("Full-Day Leave",f"Reduces available capacity by {DAILY_CAPACITY_HOURS} hours; no work hours should be entered."),
-        ("Half-Day Leave",f"Reduces available capacity by {HALF_DAY_CAPACITY_HOURS:g} hours; only actual remaining work is entered."),
+        ("Half-Day Leave",f"Reduces available capacity by {HALF_DAY_CAPACITY_HOURS:g} hours; additional recorded work counts as overutilization."),
     ]
     for row,(term,definition) in enumerate(descriptions,5):ws.cell(row,1,term);ws.cell(row,2,definition)
     add_table(ws,4,4+len(descriptions),2,"DescriptionsTable");ws.column_dimensions["A"].width=28;ws.column_dimensions["B"].width=95

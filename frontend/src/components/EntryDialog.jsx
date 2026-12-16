@@ -119,10 +119,11 @@ export function EntryDialog({
               type="number"
               label="Total Hrs"
               value={form.total_hrs}
+              helperText="Daily totals may exceed capacity to record overutilization (up to 24 hours)."
               slotProps={{
                 htmlInput: {
                   min: 0.01,
-                  max: Number(user.daily_capacity) || 8,
+                  max: 24,
                   step: 0.25,
                 },
               }}

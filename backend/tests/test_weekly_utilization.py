@@ -241,10 +241,22 @@ class WeeklyUtilizationTests(unittest.TestCase):
         self.assertEqual(report["leave_hours"], 4)
         self.assertEqual(report["available_capacity"], 26)
 
-    def test_leave_conflict_uses_employee_daily_capacity(self):
-        self.employee.daily_capacity = 6
-        self.db.commit()
+    def test_over_capacity_work_is_saved_and_reported_with_partial_leave(self):
         leave_date = date(2026, 3, 2)
+        create_entry(
+            EntryIn(
+                user_id=self.employee.id,
+                work_date=leave_date,
+                total_hrs=8.06,
+                work_type="GENERAL",
+                allocation_group_id=self.allocation_group.id,
+                task_id=self.task.id,
+                process_supported="OPS",
+            ),
+            self.db,
+            current_user=self.employee,
+        )
+
         create_leave(
             LeaveIn(
                 user_id=self.employee.id,
@@ -255,26 +267,60 @@ class WeeklyUtilizationTests(unittest.TestCase):
             current_user=self.employee,
         )
 
-        create_entry(
-            EntryIn(
+        report = weekly_utilization_report(
+            leave_date,
+            leave_date,
+            db=self.db,
+            current_user=self.admin,
+        )[0]
+        self.assertEqual(report["actual_hours"], 8.06)
+        self.assertEqual(report["available_capacity"], 4)
+        self.assertEqual(report["missing_extra_hours"], 4.06)
+        self.assertEqual(report["utilization"], 201.5)
+        self.assertEqual(report["status"], "ABOVE_CAPACITY")
+
+        with self.assertRaises(HTTPException):
+            create_leave(
+                LeaveIn(
+                    user_id=self.employee.id,
+                    leave_date=leave_date,
+                    hours=4,
+                ),
+                self.db,
+                current_user=self.employee,
+            )
+
+        full_leave_date = date(2026, 3, 3)
+        create_leave(
+            LeaveIn(
                 user_id=self.employee.id,
-                work_date=leave_date,
-                total_hrs=2,
-                work_type="GENERAL",
-                allocation_group_id=self.allocation_group.id,
-                task_id=self.task.id,
-                process_supported="OPS",
+                leave_date=full_leave_date,
+                hours=8,
             ),
             self.db,
             current_user=self.employee,
         )
+        with self.assertRaises(HTTPException):
+            create_entry(
+                EntryIn(
+                    user_id=self.employee.id,
+                    work_date=full_leave_date,
+                    total_hrs=0.25,
+                    work_type="GENERAL",
+                    allocation_group_id=self.allocation_group.id,
+                    task_id=self.task.id,
+                    process_supported="OPS",
+                ),
+                self.db,
+                current_user=self.employee,
+            )
 
         with self.assertRaises(HTTPException):
             create_entry(
                 EntryIn(
                     user_id=self.employee.id,
                     work_date=leave_date,
-                    total_hrs=0.25,
+                    total_hrs=16,
                     work_type="GENERAL",
                     allocation_group_id=self.allocation_group.id,
                     task_id=self.task.id,
