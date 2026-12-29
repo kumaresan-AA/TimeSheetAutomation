@@ -106,6 +106,58 @@ class AdminMasterTests(unittest.TestCase):
         codes = {fund["code"] for fund in self.client.get("/api/funds").json()}
         self.assertEqual(codes, {"1001"})
 
+    def test_bulk_tasks_and_clients_create_atomically(self):
+        task_response = self.client.post(
+            "/api/admin/tasks/bulk",
+            json={
+                "tasks": [
+                    {"name": "Task One", "process_supported": "ALL"},
+                    {"name": "Task Two", "process_supported": "FA Ops."},
+                ]
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(task_response.status_code, 200)
+        self.assertEqual(task_response.json(), {"created": 2})
+
+        duplicate_task = self.client.post(
+            "/api/admin/tasks/bulk",
+            json={
+                "tasks": [
+                    {"name": "Task Three", "process_supported": "ALL"},
+                    {"name": "Task One", "process_supported": "ALL"},
+                ]
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(duplicate_task.status_code, 409)
+        task_names = {task["name"] for task in self.client.get("/api/tasks").json()}
+        self.assertEqual(task_names, {"Task One", "Task Two"})
+
+        client_response = self.client.post(
+            "/api/admin/clients/bulk",
+            json={"clients": [{"name": "Client One"}, {"name": "Client Two"}]},
+            headers=self.headers,
+        )
+        self.assertEqual(client_response.status_code, 200)
+        self.assertEqual(client_response.json(), {"created": 2})
+
+        duplicate_client = self.client.post(
+            "/api/admin/clients/bulk",
+            json={
+                "clients": [
+                    {"name": "Client Three"},
+                    {"name": "Client One"},
+                ]
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(duplicate_client.status_code, 409)
+        client_names = {
+            client["name"] for client in self.client.get("/api/clients").json()
+        }
+        self.assertEqual(client_names, {"Client One", "Client Two"})
+
     def test_master_and_user_responses_include_creation_time(self):
         for kind in ("tasks", "clients", "processes", "allocation-groups"):
             self.assertEqual(self.client.post(f"/api/admin/{kind}", json={"name": "Example"}, headers=self.headers).status_code, 200)

@@ -33,10 +33,12 @@ import { api } from "../api";
 import { Metrics, PageHeader } from "../components/Shared";
 import { newestFirst } from "../masterData.mjs";
 import { BulkFundImportDialog } from "../components/BulkFundImportDialog";
+import { BulkNamedMasterImportDialog } from "../components/BulkNamedMasterImportDialog";
 
 export function MasterPage({ kind, rows, processes, reload, notify }) {
   const [dialog, setDialog] = useState(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [namedImportOpen, setNamedImportOpen] = useState(false);
   const [search, setSearch] = useState("");
   const title = {
     funds: "Fund Master",
@@ -86,6 +88,14 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
                 onClick={() => setBulkImportOpen(true)}
               >
                 Import funds
+              </Button>
+            )}
+            {["tasks", "clients"].includes(kind) && (
+              <Button
+                variant="outlined"
+                onClick={() => setNamedImportOpen(true)}
+              >
+                Import {kind}
               </Button>
             )}
             <Button
@@ -219,6 +229,19 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
           done={(count) => {
             setBulkImportOpen(false);
             notify(`${count} funds imported`);
+            reload();
+          }}
+        />
+      )}
+      {["tasks", "clients"].includes(kind) && namedImportOpen && (
+        <BulkNamedMasterImportDialog
+          kind={kind}
+          rows={rows}
+          processes={processes}
+          close={() => setNamedImportOpen(false)}
+          done={(count) => {
+            setNamedImportOpen(false);
+            notify(`${count} ${kind} imported`);
             reload();
           }}
         />

@@ -153,6 +153,8 @@ The user entry form mirrors Timesheet_Manjula.xlsx: Date, Total Hrs, Type, Fund 
 
 Users can bulk import `.xlsx` or `.xls` workbooks from My Timesheet. The importer finds the worksheet with the timesheet headers, skips blank and daily-total rows, previews entries, and validates them against active master data before importing. When a fund ID or name matches multiple funds, provide both the ID and name to identify the fund. The Download Template button provides a workbook with the same columns.
 
+Admins can bulk import Funds, Tasks, and Clients from their respective master pages using the **Import** and **Download Template** buttons. The preview identifies existing records and validates all rows before saving; the server creates a batch atomically so validation failures do not leave partial imports.
+
 Users can record full-day or half-day leave by date from My Leave; managers and admins can record it for any active user. Weekly Utilization supports inclusive start/end dates plus employee and process filters. Export downloads the formatted multi-sheet Excel workbook for those filters; employees can also export their selected week from My Timesheet. Available capacity uses each employee's configured daily capacity (up to eight hours) less recorded leave hours.
 
 My Summary defaults to the current Monday–Friday week. Use the date picker or week navigation buttons to view another week's utilization and task and fund breakdowns.

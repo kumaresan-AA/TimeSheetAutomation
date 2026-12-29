@@ -553,6 +553,14 @@ class ClientIn(BaseModel):
     active: bool = True
 
 
+class BulkTasksIn(BaseModel):
+    tasks: list[TaskIn] = Field(min_length=1)
+
+
+class BulkClientsIn(BaseModel):
+    clients: list[ClientIn] = Field(min_length=1)
+
+
 class ProcessIn(BaseModel):
     name: str
     active: bool = True
@@ -1850,6 +1858,71 @@ def master_add_funds_bulk(
         s.rollback()
         raise HTTPException(409, "A fund in the import already exists.")
     return {"created": len(records)}
+
+
+def add_bulk_named_master_records(
+    kind: str,
+    items: list[TaskIn | ClientIn],
+    s: Session,
+) -> int:
+    records = []
+    seen = set()
+    for row_number, item in enumerate(items, start=1):
+        name = item.name.strip()
+        if not name:
+            raise HTTPException(400, f"Row {row_number}: Name is required.")
+        if name in seen:
+            raise HTTPException(
+                409,
+                f"Row {row_number}: This name appears more than once.",
+            )
+        master_payload = MasterIn(
+            name=name,
+            process_supported=(
+                item.process_supported.strip() if kind == "tasks" else "ALL"
+            ),
+            active=item.active,
+        )
+        if kind == "tasks" and not master_payload.process_supported:
+            raise HTTPException(
+                400,
+                f"Row {row_number}: Process supported is required.",
+            )
+        if master_duplicate(kind, master_payload, s):
+            raise HTTPException(
+                409,
+                f"Row {row_number}: A record with this name already exists.",
+            )
+        seen.add(name)
+        records.append(build_master_record(kind, master_payload))
+
+    s.add_all(records)
+    try:
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        raise HTTPException(409, "A record in the import already exists.")
+    return len(records)
+
+
+@app.post("/api/admin/tasks/bulk")
+def master_add_tasks_bulk(
+    payload: BulkTasksIn,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
+    return {"created": add_bulk_named_master_records("tasks", payload.tasks, s)}
+
+
+@app.post("/api/admin/clients/bulk")
+def master_add_clients_bulk(
+    payload: BulkClientsIn,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
+    return {"created": add_bulk_named_master_records("clients", payload.clients, s)}
 
 
 @app.put("/api/admin/{kind}/{i}")
