@@ -377,7 +377,7 @@ export function UsersPage({ rows, processes, reload, notify }) {
                     })
                   }
                   slotProps={{
-                    htmlInput: { min: 0.01, max: 8, step: 0.25 },
+                    htmlInput: { min: 0.01, max: 8, step: 0.01 },
                   }}
                   required
                 />
