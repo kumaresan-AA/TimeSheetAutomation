@@ -16,7 +16,11 @@ import {
 } from "@mui/material";
 import * as XLSX from "xlsx";
 import { api } from "../api";
-import { inferImportMode, matchImportFund } from "../masterData.mjs";
+import {
+  findActiveMaster,
+  inferImportMode,
+  matchImportFund,
+} from "../masterData.mjs";
 
 const TEMPLATE_HEADERS = [
   "Date",
@@ -52,22 +56,6 @@ export function BulkImportDialog({
   const [parsedRows, setParsedRows] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-
-  function findByName(items, name) {
-    const needle = String(name || "")
-      .trim()
-      .toLowerCase();
-    return items.find(
-      (item) =>
-        item.active &&
-        [item.name, item.code].some(
-          (value) =>
-            String(value || "")
-              .trim()
-              .toLowerCase() === needle,
-        ),
-    );
-  }
 
   function normalizeDate(value) {
     if (value instanceof Date) {
@@ -152,8 +140,8 @@ export function BulkImportDialog({
           fundNameValue,
         );
         const group =
-          findByName(allocationGroups, groupValue) ||
-          findByName(allocationGroups, fundNameValue);
+          findActiveMaster(allocationGroups, groupValue) ||
+          findActiveMaster(allocationGroups, fundNameValue);
         const modeText = allocationType
           .trim()
           .toUpperCase()
@@ -168,10 +156,10 @@ export function BulkImportDialog({
           group,
           hasFundReference,
         });
-        const task = findByName(tasks, taskValue);
-        const client = clientValue ? findByName(clients, clientValue) : null;
+        const task = findActiveMaster(tasks, taskValue);
+        const client = findActiveMaster(clients, clientValue);
         const process = processValue
-          ? findByName(processes, processValue)?.name || processValue
+          ? findActiveMaster(processes, processValue)?.name || processValue
           : user.process;
 
         const hasData = [
