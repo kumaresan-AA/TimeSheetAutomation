@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DeleteRounded } from "@mui/icons-material";
 import {
   Alert,
   Button,
@@ -6,6 +7,7 @@ import {
   CardContent,
   Chip,
   Grid,
+  IconButton,
   MenuItem,
   Stack,
   Table,
@@ -170,6 +172,30 @@ export function LeavePage({
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function removeLeave(row) {
+    if (
+      !window.confirm(
+        `Delete leave for ${row.employee} on ${row.leave_date}?`,
+      )
+    ) {
+      return;
+    }
+
+    setError("");
+    try {
+      await api.delete(`/leaves/${row.id}`);
+      notify("Leave deleted");
+      await loadLeaves();
+      await reload();
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+          err.message ||
+          "Unable to delete leave.",
+      );
     }
   }
 
@@ -358,6 +384,10 @@ export function LeavePage({
                       <TableCell>
                         Capacity reduction
                       </TableCell>
+
+                      <TableCell>
+                        Actions
+                      </TableCell>
                     </TableRow>
                   </TableHead>
 
@@ -366,7 +396,7 @@ export function LeavePage({
                     0 ? (
                       <TableRow>
                         <TableCell
-                          colSpan={4}
+                          colSpan={5}
                           align="center"
                         >
                           No leave recorded.
@@ -410,6 +440,16 @@ export function LeavePage({
                               2,
                             )}{" "}
                             hours
+                          </TableCell>
+
+                          <TableCell>
+                            <IconButton
+                              color="error"
+                              aria-label={`Delete leave for ${row.employee} on ${row.leave_date}`}
+                              onClick={() => removeLeave(row)}
+                            >
+                              <DeleteRounded />
+                            </IconButton>
                           </TableCell>
                         </TableRow>
                       ))
