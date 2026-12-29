@@ -58,6 +58,54 @@ class AdminMasterTests(unittest.TestCase):
             with self.assertRaises(IntegrityError):
                 session.commit()
 
+    def test_bulk_fund_create_is_atomic_and_preserves_shared_codes(self):
+        response = self.client.post(
+            "/api/admin/funds/bulk",
+            json={
+                "funds": [
+                    {
+                        "code": "1001",
+                        "name": "ABC Fund",
+                        "fund_type": "VC",
+                        "process_supported": "ALL",
+                    },
+                    {
+                        "code": "1001",
+                        "name": "XYZ Fund",
+                        "fund_type": "PE",
+                        "process_supported": "FA Ops.",
+                    },
+                ]
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"created": 2})
+
+        duplicate = self.client.post(
+            "/api/admin/funds/bulk",
+            json={
+                "funds": [
+                    {
+                        "code": "2001",
+                        "name": "New Fund",
+                        "fund_type": "VC",
+                        "process_supported": "ALL",
+                    },
+                    {
+                        "code": "1001",
+                        "name": "ABC Fund",
+                        "fund_type": "VC",
+                        "process_supported": "ALL",
+                    },
+                ]
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        codes = {fund["code"] for fund in self.client.get("/api/funds").json()}
+        self.assertEqual(codes, {"1001"})
+
     def test_master_and_user_responses_include_creation_time(self):
         for kind in ("tasks", "clients", "processes", "allocation-groups"):
             self.assertEqual(self.client.post(f"/api/admin/{kind}", json={"name": "Example"}, headers=self.headers).status_code, 200)

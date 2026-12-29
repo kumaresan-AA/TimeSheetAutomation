@@ -538,6 +538,10 @@ class FundIn(BaseModel):
     active: bool = True
 
 
+class BulkFundsIn(BaseModel):
+    funds: list[FundIn] = Field(min_length=1)
+
+
 class TaskIn(BaseModel):
     name: str
     process_supported: str = "ALL"
@@ -1788,6 +1792,64 @@ def master_add(
             raise HTTPException(409, "A Fund with the same ID and name already exists.")
         raise
     return {"ok": True}
+
+
+@app.post("/api/admin/funds/bulk")
+def master_add_funds_bulk(
+    payload: BulkFundsIn,
+    s: Session = Depends(db),
+    current_user: User = Depends(get_current_user),
+):
+    require_admin_role(current_user)
+    records = []
+    seen = set()
+
+    for row_number, fund in enumerate(payload.funds, start=1):
+        code = fund.code.strip()
+        name = fund.name.strip()
+        fund_type = fund.fund_type.strip()
+        process_supported = fund.process_supported.strip()
+        if not code or code == "-":
+            raise HTTPException(400, f"Row {row_number}: Fund ID is required.")
+        if not name:
+            raise HTTPException(400, f"Row {row_number}: Fund name is required.")
+        if not fund_type:
+            raise HTTPException(400, f"Row {row_number}: Fund type is required.")
+        if not process_supported:
+            raise HTTPException(
+                400,
+                f"Row {row_number}: Process supported is required.",
+            )
+
+        key = (code, name)
+        if key in seen:
+            raise HTTPException(
+                409,
+                f"Row {row_number}: This Fund ID and name appear more than once.",
+            )
+        if s.query(Fund.id).filter(Fund.code == code, Fund.name == name).first():
+            raise HTTPException(
+                409,
+                f"Row {row_number}: A fund with this ID and name already exists.",
+            )
+        seen.add(key)
+        records.append(
+            Fund(
+                code=code,
+                name=name,
+                fund_type=fund_type,
+                process_supported=process_supported,
+                active=fund.active,
+            )
+        )
+
+    s.add_all(records)
+    try:
+        s.commit()
+    except IntegrityError:
+        s.rollback()
+        raise HTTPException(409, "A fund in the import already exists.")
+    return {"created": len(records)}
 
 
 @app.put("/api/admin/{kind}/{i}")

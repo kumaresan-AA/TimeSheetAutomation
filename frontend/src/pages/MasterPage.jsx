@@ -32,9 +32,11 @@ import {
 import { api } from "../api";
 import { Metrics, PageHeader } from "../components/Shared";
 import { newestFirst } from "../masterData.mjs";
+import { BulkFundImportDialog } from "../components/BulkFundImportDialog";
 
 export function MasterPage({ kind, rows, processes, reload, notify }) {
   const [dialog, setDialog] = useState(null);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [search, setSearch] = useState("");
   const title = {
     funds: "Fund Master",
@@ -77,13 +79,23 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
         title={title}
         subtitle="Admin-maintained values appear immediately in user dropdowns."
         action={
-          <Button
-            variant="contained"
-            startIcon={<AddRounded />}
-            onClick={() => setDialog({})}
-          >
-            Add record
-          </Button>
+          <Stack direction="row" spacing={1}>
+            {kind === "funds" && (
+              <Button
+                variant="outlined"
+                onClick={() => setBulkImportOpen(true)}
+              >
+                Import funds
+              </Button>
+            )}
+            <Button
+              variant="contained"
+              startIcon={<AddRounded />}
+              onClick={() => setDialog({})}
+            >
+              Add record
+            </Button>
+          </Stack>
         }
       />
       <Metrics
@@ -195,6 +207,18 @@ export function MasterPage({ kind, rows, processes, reload, notify }) {
             if (!dialog.id) setSearch("");
             setDialog(null);
             notify("Record saved");
+            reload();
+          }}
+        />
+      )}
+      {kind === "funds" && bulkImportOpen && (
+        <BulkFundImportDialog
+          funds={rows}
+          processes={processes}
+          close={() => setBulkImportOpen(false)}
+          done={(count) => {
+            setBulkImportOpen(false);
+            notify(`${count} funds imported`);
             reload();
           }}
         />
