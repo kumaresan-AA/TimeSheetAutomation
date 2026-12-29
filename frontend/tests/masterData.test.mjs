@@ -1,6 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { matchImportFund, newestFirst } from "../src/masterData.mjs";
+import {
+  inferImportMode,
+  matchImportFund,
+  newestFirst,
+} from "../src/masterData.mjs";
 
 test("admin records sort by creation time, then ID, with legacy records last", () => {
   const rows = [
@@ -27,4 +31,40 @@ test("bulk import resolves shared fund IDs and rejects ambiguity", () => {
   assert.equal(matchImportFund(funds, "", "ABC").ambiguous, true);
   assert.equal(matchImportFund(funds, "", "XYZ").fund.id, 2);
   assert.equal(matchImportFund(funds, "1002", "").fund.id, 3);
+});
+
+test("bulk import treats an unresolved fund reference as a fund", () => {
+  assert.equal(
+    inferImportMode({
+      explicitMode: "",
+      fund: null,
+      ambiguousFund: false,
+      group: null,
+      hasFundReference: true,
+    }),
+    "FUND",
+  );
+});
+
+test("bulk import infers allocation groups only when a group matches", () => {
+  assert.equal(
+    inferImportMode({
+      explicitMode: "",
+      fund: null,
+      ambiguousFund: false,
+      group: { id: 1 },
+      hasFundReference: true,
+    }),
+    "ALLOCATION_GROUP",
+  );
+  assert.equal(
+    inferImportMode({
+      explicitMode: "",
+      fund: null,
+      ambiguousFund: false,
+      group: null,
+      hasFundReference: false,
+    }),
+    "",
+  );
 });

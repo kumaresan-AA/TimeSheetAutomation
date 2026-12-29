@@ -16,7 +16,7 @@ import {
 } from "@mui/material";
 import * as XLSX from "xlsx";
 import { api } from "../api";
-import { matchImportFund } from "../masterData.mjs";
+import { inferImportMode, matchImportFund } from "../masterData.mjs";
 
 const TEMPLATE_HEADERS = [
   "Date",
@@ -158,9 +158,16 @@ export function BulkImportDialog({
           .trim()
           .toUpperCase()
           .replace(/[\s-]+/g, "_");
-        const mode =
-          modeText ||
-          (fund || ambiguousFund ? "FUND" : group ? "ALLOCATION_GROUP" : "");
+        const hasFundReference = [fundCodeValue, fundNameValue].some(
+          (value) => String(value || "").trim() !== "",
+        );
+        const mode = inferImportMode({
+          explicitMode: modeText,
+          fund,
+          ambiguousFund,
+          group,
+          hasFundReference,
+        });
         const task = findByName(tasks, taskValue);
         const client = clientValue ? findByName(clients, clientValue) : null;
         const process = processValue
@@ -189,6 +196,8 @@ export function BulkImportDialog({
           Number(hoursValue) > 24
         )
           issue = "Hours must be greater than 0 and up to 24";
+        else if (!mode)
+          issue = "Fund or Allocation Group not found or inactive";
         else if (
           !["FUND", "SPECIFIC_FUND", "ALLOCATION_GROUP"].includes(mode)
         ) {
@@ -197,8 +206,6 @@ export function BulkImportDialog({
           issue = "Fund not found or inactive";
         } else if (mode === "ALLOCATION_GROUP") {
           if (!group) issue = "Allocation group not found or inactive";
-        } else if (!mode) {
-          issue = "Fund or Allocation Group not found or inactive";
         }
         if (!issue && !task) issue = "Task not found or inactive";
         if (!issue && clientValue && !client)

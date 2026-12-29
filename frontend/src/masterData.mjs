@@ -5,6 +5,19 @@ export function newestFirst(rows) {
   );
 }
 
+export function inferImportMode({
+  explicitMode,
+  fund,
+  ambiguousFund,
+  group,
+  hasFundReference,
+}) {
+  if (explicitMode) return explicitMode;
+  if (fund || ambiguousFund) return "FUND";
+  if (group) return "ALLOCATION_GROUP";
+  return hasFundReference ? "FUND" : "";
+}
+
 export function matchImportFund(funds, code, name) {
   const normalize = (value) => String(value || "").trim().toLowerCase();
   const codeValue = normalize(code);
