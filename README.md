@@ -39,10 +39,12 @@ These operations require Python 3.11 or newer with SQLite serialization
 support enabled.
 
 Import accepts SQLite database files and this application's previous `.sql`
-backup format, provided they have the same database schema. It validates the
-database and, for old `.sql` backups, their embedded SQL dump without executing
-uploaded SQL. Validation does not authenticate a backup's origin, so import
-only trusted files. Before replacing data, it saves a timestamped `.sqlite`
+backup format when the database structures are compatible: tables, columns,
+foreign keys, and uniqueness rules must match. Column order, defaults, and
+generated index names may differ. It validates the database and, for old `.sql`
+backups, their embedded SQL dump without executing uploaded SQL. Validation
+does not authenticate a backup's origin, so import only trusted files. Before
+replacing data, it saves a timestamped `.sqlite`
 safety backup in
 `backend\backups`; restrict that directory with operating-system permissions.
 All existing sessions are invalidated, so users must sign in again. Safety

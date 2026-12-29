@@ -3,6 +3,7 @@ import binascii
 import argparse
 import math
 import os
+import re
 import secrets
 import sqlite3
 import sys
@@ -23,6 +24,104 @@ def _schema(connection):
     return connection.execute(
         "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
     ).fetchall()
+
+
+def _schema_signature(connection):
+    tables = connection.execute(
+        "SELECT name, sql FROM sqlite_master "
+        "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+    ).fetchall()
+    signature = []
+    for table_name, table_sql in tables:
+        quoted_table = '"' + table_name.replace('"', '""') + '"'
+        columns = tuple(
+            sorted(
+                (
+                    row[1],
+                    (row[2] or "").strip().upper(),
+                    row[3],
+                    row[5],
+                    row[6],
+                )
+                for row in connection.execute(
+                    f"PRAGMA table_xinfo({quoted_table})"
+                )
+            )
+        )
+        foreign_keys = tuple(
+            sorted(
+                (
+                    row[2],
+                    row[3],
+                    row[4],
+                    row[5].upper(),
+                    row[6].upper(),
+                    row[7].upper(),
+                )
+                for row in connection.execute(
+                    f"PRAGMA foreign_key_list({quoted_table})"
+                )
+            )
+        )
+        unique_indexes = []
+        for index in connection.execute(f"PRAGMA index_list({quoted_table})"):
+            _, index_name, is_unique, origin, is_partial = index
+            if not is_unique or origin == "pk":
+                continue
+            quoted_index = '"' + index_name.replace('"', '""') + '"'
+            index_columns = [
+                (row[2], row[4] or "BINARY")
+                for row in connection.execute(
+                    f"PRAGMA index_xinfo({quoted_index})"
+                )
+                if row[5]
+            ]
+            index_sql_row = connection.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
+                (index_name,),
+            ).fetchone()
+            index_sql = index_sql_row[0] if index_sql_row else None
+            if any(name is None for name, _ in index_columns) or is_partial:
+                unique_indexes.append(
+                    ("sql", re.sub(r"\s+", " ", index_sql or "").strip().lower())
+                )
+            else:
+                unique_indexes.append(
+                    ("columns", tuple(sorted(index_columns)))
+                )
+
+        schema_sql = (table_sql or "").upper()
+        sql_sensitive = any(
+            token in schema_sql
+            for token in (
+                "CHECK",
+                "COLLATE",
+                "AUTOINCREMENT",
+                "ON CONFLICT",
+                "DEFERRABLE",
+                "WITHOUT ROWID",
+                " STRICT",
+            )
+        )
+        signature.append(
+            (
+                table_name,
+                columns,
+                foreign_keys,
+                tuple(sorted(unique_indexes)),
+                re.sub(r"\s+", " ", table_sql or "").strip().lower()
+                if sql_sensitive
+                else None,
+            )
+        )
+
+    other_objects = tuple(
+        connection.execute(
+            "SELECT type, name, tbl_name, sql FROM sqlite_master "
+            "WHERE type IN ('view', 'trigger') ORDER BY type, name"
+        ).fetchall()
+    )
+    return tuple(signature), other_objects
 
 
 def _sql_dump(connection):
@@ -83,7 +182,7 @@ def validate_backup(content, database_file):
                 candidate.deserialize(image)
             candidate.execute("PRAGMA trusted_schema=OFF")
             with closing(sqlite3.connect(f"{Path(database_file).resolve().as_uri()}?mode=ro", uri=True)) as current:
-                if _schema(candidate) != _schema(current):
+                if _schema_signature(candidate) != _schema_signature(current):
                     raise InvalidBackup("Backup database structure does not match this installation.")
             if candidate.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise InvalidBackup("Backup database failed its integrity check.")

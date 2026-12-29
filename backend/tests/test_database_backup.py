@@ -14,7 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import app.main as main
-from app.backup import create_backup, IMAGE_MARKER, _sql_dump
+from app.backup import create_backup, IMAGE_MARKER, _schema_signature, _sql_dump
 
 
 class DatabaseBackupTests(unittest.TestCase):
@@ -111,6 +111,31 @@ class DatabaseBackupTests(unittest.TestCase):
             connection.commit()
         self.assertEqual(self.client.post("/api/admin/database/restore", content=create_backup(other), headers=self.admin).status_code, 400)
         self.assertFalse((self.directory / "backups").exists())
+
+    def test_equivalent_schema_layouts_are_accepted(self):
+        with closing(sqlite3.connect(":memory:")) as declared, closing(
+            sqlite3.connect(":memory:")
+        ) as indexed:
+            declared.execute(
+                "CREATE TABLE funds (id INTEGER PRIMARY KEY, code TEXT NOT NULL, "
+                "name TEXT NOT NULL, UNIQUE (code, name))"
+            )
+            indexed.execute(
+                "CREATE TABLE funds (name TEXT NOT NULL, id INTEGER PRIMARY KEY, "
+                "code TEXT NOT NULL)"
+            )
+            indexed.execute(
+                "CREATE UNIQUE INDEX named_fund_pair ON funds (code, name)"
+            )
+            self.assertEqual(
+                _schema_signature(declared),
+                _schema_signature(indexed),
+            )
+            indexed.execute("DROP INDEX named_fund_pair")
+            self.assertNotEqual(
+                _schema_signature(declared),
+                _schema_signature(indexed),
+            )
 
     def test_safety_backup_failure_does_not_replace_data_or_invalidate_login(self):
         backup = create_backup(self.database)
