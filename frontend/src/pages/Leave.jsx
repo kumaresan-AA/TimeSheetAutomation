@@ -58,6 +58,17 @@ export function LeavePage({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const selectedEmployee = canSelectUser
+    ? activeUsers.find((item) => item.id === Number(form.user_id))
+    : user;
+  const dailyCapacity = Math.min(
+    Number(selectedEmployee?.daily_capacity) || 8,
+    8,
+  );
+  const halfDayCapacity = dailyCapacity / 2;
+  const formatCapacityHours = (hours) =>
+    Number(hours).toFixed(2).replace(/\.?0+$/, "");
+
   async function loadLeaves() {
     setError("");
 
@@ -162,10 +173,8 @@ export function LeavePage({
     }
   }
 
-  function getLeaveLabel(hours) {
-    return Number(hours) === 8
-      ? "Full Day"
-      : "Half Day";
+  function getLeaveLabel(row) {
+    return row.leave_type === "FULL_DAY" ? "Full Day" : "Half Day";
   }
 
   return (
@@ -288,19 +297,16 @@ export function LeavePage({
                 {form.leave_type ===
                 "FULL_DAY" ? (
                   <Alert severity="info">
-                    Full Day removes
-                    8 hours from available
-                    capacity. Do not enter
-                    working hours for this
-                    date.
+                    Full Day removes{" "}
+                    {formatCapacityHours(dailyCapacity)} hours from available
+                    capacity. Do not enter working hours for this date.
                   </Alert>
                 ) : (
                   <Alert severity="info">
-                    Half Day removes
-                    4 hours from available
-                    capacity. Enter only the
-                    hours actually worked,
-                    up to 4 hours.
+                    Half Day removes{" "}
+                    {formatCapacityHours(halfDayCapacity)} hours from available
+                    capacity. Enter only the hours actually worked, up to{" "}
+                    {formatCapacityHours(halfDayCapacity)} hours.
                   </Alert>
                 )}
 
@@ -387,14 +393,12 @@ export function LeavePage({
                             <Chip
                               size="small"
                               color={
-                                Number(
-                                  row.hours,
-                                ) === 8
+                                row.leave_type === "FULL_DAY"
                                   ? "primary"
                                   : "secondary"
                               }
                               label={getLeaveLabel(
-                                row.hours,
+                                row,
                               )}
                             />
                           </TableCell>

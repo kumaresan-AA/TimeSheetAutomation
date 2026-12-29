@@ -238,8 +238,43 @@ class WeeklyUtilizationTests(unittest.TestCase):
         self.assertEqual(report["daily_capacity"], 6)
         self.assertEqual(report["scheduled_capacity"], 30)
         self.assertEqual(report["half_day_leaves"], 1)
-        self.assertEqual(report["leave_hours"], 4)
-        self.assertEqual(report["available_capacity"], 26)
+        self.assertEqual(report["leave_hours"], 3)
+        self.assertEqual(report["available_capacity"], 27)
+
+    def test_leave_duration_uses_employee_daily_capacity(self):
+        self.employee.daily_capacity = 7
+        full_day = create_leave(
+            LeaveIn(
+                user_id=self.employee.id,
+                leave_date=date(2026, 3, 2),
+                hours=8,
+            ),
+            self.db,
+            current_user=self.employee,
+        )
+        half_day = create_leave(
+            LeaveIn(
+                user_id=self.employee.id,
+                leave_date=date(2026, 3, 3),
+                hours=4,
+            ),
+            self.db,
+            current_user=self.employee,
+        )
+
+        self.assertEqual((full_day["leave_type"], full_day["hours"]), ("FULL_DAY", 7))
+        self.assertEqual((half_day["leave_type"], half_day["hours"]), ("HALF_DAY", 3.5))
+
+        report = weekly_utilization_report(
+            date(2026, 3, 2),
+            date(2026, 3, 3),
+            db=self.db,
+            current_user=self.admin,
+        )[0]
+        self.assertEqual(report["full_day_leaves"], 1)
+        self.assertEqual(report["half_day_leaves"], 1)
+        self.assertEqual(report["leave_hours"], 10.5)
+        self.assertEqual(report["available_capacity"], 3.5)
 
     def test_over_capacity_work_is_saved_and_reported_with_partial_leave(self):
         leave_date = date(2026, 3, 2)

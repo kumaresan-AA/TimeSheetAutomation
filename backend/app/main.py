@@ -1489,6 +1489,27 @@ def validate_entry_master_data(
         )
 
 
+def employee_daily_capacity(user: User) -> float:
+    return min(
+        float(user.daily_capacity or DAILY_CAPACITY_HOURS),
+        DAILY_CAPACITY_HOURS,
+    )
+
+
+def leave_capacity_details(user: User, stored_hours: float) -> tuple[str, float]:
+    daily_capacity = employee_daily_capacity(user)
+    hours = float(stored_hours)
+    if abs(hours - DAILY_CAPACITY_HOURS) < 0.000001:
+        return "FULL_DAY", daily_capacity
+    if abs(hours - HALF_DAY_CAPACITY_HOURS) < 0.000001:
+        return "HALF_DAY", daily_capacity / 2
+    if abs(hours - daily_capacity) < 0.000001:
+        return "FULL_DAY", daily_capacity
+    if abs(hours - daily_capacity / 2) < 0.000001:
+        return "HALF_DAY", daily_capacity / 2
+    return "CUSTOM", min(hours, daily_capacity)
+
+
 def validate_work_hours_against_leave(
     *,
     db: Session,
@@ -1502,16 +1523,13 @@ def validate_work_hours_against_leave(
     if user is None or not user.active or user.role != "USER":
         raise HTTPException(status_code=400, detail="Select an active employee.")
 
-    leave_hours = float(
-        db.query(func.coalesce(func.sum(Leave.hours), 0))
+    leave_hours = sum(
+        leave_capacity_details(user, leave.hours)[1]
+        for leave in db.query(Leave)
         .filter(Leave.user_id == user_id, Leave.leave_date == work_date)
-        .scalar()
-        or 0
+        .all()
     )
-    daily_capacity = min(
-        float(user.daily_capacity or DAILY_CAPACITY_HOURS),
-        DAILY_CAPACITY_HOURS,
-    )
+    daily_capacity = employee_daily_capacity(user)
     if leave_hours >= daily_capacity:
         raise HTTPException(
             status_code=400,
@@ -1983,12 +2001,17 @@ def master_delete(
 
 
 def leave_to_dict(leave: Leave):
+    leave_type, capacity_reduction = leave_capacity_details(
+        leave.user,
+        leave.hours,
+    )
     return {
         "id": leave.id,
         "user_id": leave.user_id,
         "employee": leave.user.name,
         "leave_date": str(leave.leave_date),
-        "hours": leave.hours,
+        "hours": capacity_reduction,
+        "leave_type": leave_type,
     }
 
 
@@ -2294,14 +2317,8 @@ def get_calendar(
 
     for leave in leaves:
         employee = leave.user
-        is_full_day = float(leave.hours) >= DAILY_CAPACITY_HOURS
-        daily_capacity = min(
-            float(employee.daily_capacity or DAILY_CAPACITY_HOURS),
-            DAILY_CAPACITY_HOURS,
-        )
-        leave_hours = daily_capacity if is_full_day else daily_capacity / 2
+        leave_type, leave_hours = leave_capacity_details(employee, leave.hours)
         leave_date = str(leave.leave_date)
-        leave_type = "FULL_DAY" if is_full_day else "HALF_DAY"
         events.append(
             {
                 "event_id": f"leave-{leave.id}",
@@ -2310,7 +2327,9 @@ def get_calendar(
                 "user_id": leave.user_id,
                 "employee_name": employee.name,
                 "leave_type": leave_type,
-                "leave_label": "Full-day leave" if is_full_day else "Half-day leave",
+                "leave_label": (
+                    "Full-day leave" if leave_type == "FULL_DAY" else "Half-day leave"
+                ),
                 "hours": leave_hours,
                 "leave_hours": leave_hours,
                 "leave_notes": "",
@@ -2401,21 +2420,25 @@ def create_leave(
             detail="Leave duration must be Full Day or Half Day.",
         )
 
-    existing_leave_hours = float(
-        db.query(func.coalesce(func.sum(Leave.hours), 0))
+    existing_leaves = (
+        db.query(Leave)
         .filter(
             Leave.user_id == user.id,
             Leave.leave_date == payload.leave_date,
         )
-        .scalar()
-        or 0
+        .all()
     )
-    if existing_leave_hours + float(payload.hours) > DAILY_CAPACITY_HOURS:
+    daily_capacity = employee_daily_capacity(user)
+    existing_leave_hours = sum(
+        leave_capacity_details(user, leave.hours)[1] for leave in existing_leaves
+    )
+    _, new_leave_hours = leave_capacity_details(user, payload.hours)
+    if existing_leave_hours + new_leave_hours > daily_capacity + 0.000001:
         raise HTTPException(
             status_code=400,
             detail=(
                 "Total leave for one date cannot exceed "
-                f"{DAILY_CAPACITY_HOURS} hours."
+                f"{daily_capacity:g} hours."
             ),
         )
 
@@ -2428,11 +2451,7 @@ def create_leave(
         .scalar()
         or 0
     )
-    daily_capacity = min(
-        float(user.daily_capacity or DAILY_CAPACITY_HOURS),
-        DAILY_CAPACITY_HOURS,
-    )
-    total_leave_hours = existing_leave_hours + float(payload.hours)
+    total_leave_hours = existing_leave_hours + new_leave_hours
     if total_leave_hours >= daily_capacity and existing_work_hours > 0:
         raise HTTPException(
             status_code=400,
@@ -2528,7 +2547,10 @@ def calculate_period_metrics(
     daily_capacity = float(employee.daily_capacity or DAILY_CAPACITY_HOURS)
     scheduled_capacity = working_days * daily_capacity
     actual_hours = sum(float(entry.total_hrs) for entry in entries)
-    leave_hours = sum(float(leave.hours) for leave in leaves)
+    leave_details = [
+        leave_capacity_details(employee, leave.hours) for leave in leaves
+    ]
+    leave_hours = sum(capacity_reduction for _, capacity_reduction in leave_details)
     available_capacity = max(0, scheduled_capacity - leave_hours)
     utilization = (
         actual_hours / available_capacity * 100
@@ -2542,14 +2564,10 @@ def calculate_period_metrics(
         "daily_capacity": daily_capacity,
         "scheduled_capacity": round(scheduled_capacity, 2),
         "full_day_leaves": sum(
-            1
-            for leave in leaves
-            if float(leave.hours) == DAILY_CAPACITY_HOURS
+            1 for leave_type, _ in leave_details if leave_type == "FULL_DAY"
         ),
         "half_day_leaves": sum(
-            1
-            for leave in leaves
-            if float(leave.hours) == HALF_DAY_CAPACITY_HOURS
+            1 for leave_type, _ in leave_details if leave_type == "HALF_DAY"
         ),
         "leave_hours": round(leave_hours, 2),
         "available_capacity": round(available_capacity, 2),
@@ -3041,7 +3059,11 @@ def build_full_utilization_workbook(
     for leave in leaves:
         leave_week_start = leave.leave_date - timedelta(days=leave.leave_date.weekday())
         leave_week_end = leave_week_start + timedelta(days=4)
-        vals=[leave.user.name,leave.leave_date,"Full Day" if float(leave.hours)==DAILY_CAPACITY_HOURS else "Half Day",float(leave.hours),leave_week_start,leave_week_end]
+        leave_type, capacity_reduction = leave_capacity_details(
+            leave.user,
+            leave.hours,
+        )
+        vals=[leave.user.name,leave.leave_date,"Full Day" if leave_type=="FULL_DAY" else "Half Day",capacity_reduction,leave_week_start,leave_week_end]
         for col,value in enumerate(vals,1):ws.cell(row,col,value)
         ws.cell(row,2).number_format=ws.cell(row,5).number_format=ws.cell(row,6).number_format="dd-mmm-yyyy";ws.cell(row,4).number_format="0.00";row+=1
     add_table(ws,4,row-1,len(leave_headers),"LeaveDetails");ws.freeze_panes="A5";autosize(ws)
@@ -3053,7 +3075,7 @@ def build_full_utilization_workbook(
     style_header(ws,4,1,2)
     descriptions=[
         ("Scheduled Capacity","Weekdays in the selected period multiplied by the employee's daily capacity."),
-        ("Leave Hours",f"Full Day = {DAILY_CAPACITY_HOURS} hours; Half Day = {HALF_DAY_CAPACITY_HOURS:g} hours. Leave does not count as recorded work."),
+        ("Leave Hours","Full Day reduces capacity by the employee's daily capacity; Half Day reduces it by half."),
         ("Available Capacity","Scheduled Capacity minus Leave Hours."),
         ("Recorded Hours","Sum of detailed working-hour entries."),
         ("Missing / Extra Hours","Recorded Hours minus Available Capacity."),
@@ -3061,8 +3083,8 @@ def build_full_utilization_workbook(
         ("Fund","A real fund maintained by Admin and identified by its Fund Code and Name."),
         ("Allocation Group","A shared allocation category such as Allocate to All Funds."),
         ("General Activity","Work not assigned to a specific fund or allocation group."),
-        ("Full-Day Leave",f"Reduces available capacity by {DAILY_CAPACITY_HOURS} hours; no work hours should be entered."),
-        ("Half-Day Leave",f"Reduces available capacity by {HALF_DAY_CAPACITY_HOURS:g} hours; additional recorded work counts as overutilization."),
+        ("Full-Day Leave","Reduces available capacity by the employee's daily capacity; no work hours should be entered."),
+        ("Half-Day Leave","Reduces available capacity by half of the employee's daily capacity; additional recorded work counts as overutilization."),
     ]
     for row,(term,definition) in enumerate(descriptions,5):ws.cell(row,1,term);ws.cell(row,2,definition)
     add_table(ws,4,4+len(descriptions),2,"DescriptionsTable");ws.column_dimensions["A"].width=28;ws.column_dimensions["B"].width=95

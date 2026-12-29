@@ -155,7 +155,7 @@ Users can bulk import `.xlsx` or `.xls` workbooks from My Timesheet. The importe
 
 Admins can bulk import Funds, Tasks, and Clients from their respective master pages using the **Import** and **Download Template** buttons. The preview identifies existing records and validates all rows before saving; the server creates a batch atomically so validation failures do not leave partial imports.
 
-Users can record full-day or half-day leave by date from My Leave; managers and admins can record it for any active user. Weekly Utilization supports inclusive start/end dates plus employee and process filters. Export downloads the formatted multi-sheet Excel workbook for those filters; employees can also export their selected week from My Timesheet. Available capacity uses each employee's configured daily capacity (up to eight hours) less recorded leave hours.
+Users can record full-day or half-day leave by date from My Leave; managers and admins can record it for any active user. Full-day leave reduces capacity by the employee's configured daily hours, and half-day leave reduces it by half. Weekly Utilization supports inclusive start/end dates plus employee and process filters. Export downloads the formatted multi-sheet Excel workbook for those filters; employees can also export their selected week from My Timesheet. Available capacity uses each employee's configured daily capacity (up to eight hours) less the applicable leave reduction.
 
 My Summary defaults to the current Monday–Friday week. Use the date picker or week navigation buttons to view another week's utilization and task and fund breakdowns.
 
